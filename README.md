@@ -1,4 +1,4 @@
-git# Entropy
+# Entropy
 
 A standalone, **free and open-source (FOSS)** Linux bioinformatics workbench built on **Python FastAPI + React/Vite + SQLite** with isolated plugin hooks—designed to give you a Geneious-style unified workspace **without** cloning bloat, plus live pulling from public databases.
 
