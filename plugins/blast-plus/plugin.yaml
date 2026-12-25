@@ -1,0 +1,76 @@
+api_version: "1.0"
+id: "blast-plus"
+name: "BLAST+ (Local Offline BLASTn / BLASTp)"
+version: "2.16.0"
+description: "Run local offline BLASTn or BLASTp against a local subject FASTA file using NCBI BLAST+."
+category: "sequence_analysis"
+license: "CC0-1.0"
+homepage: "https://blast.ncbi.nlm.nih.gov/doc/blast-help/downloadblastdata.html"
+
+runtime:
+  backend: "subprocess_conda"
+  env_group: "blast-plus"
+  env_file: "env.yml"
+  executable: "blastn"
+  version_args: ["-version"]
+
+inputs:
+  - name: "query"
+    label: "Query Sequence (FASTA)"
+    artifact_types: ["fasta", "protein_fasta"]
+    extensions: [".fasta", ".fa", ".fna", ".faa"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+  - name: "subject"
+    label: "Subject / Target Sequences (FASTA)"
+    artifact_types: ["fasta", "protein_fasta"]
+    extensions: [".fasta", ".fa", ".fna", ".faa"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+
+params_schema:
+  type: "object"
+  properties:
+    program:
+      type: "string"
+      title: "Local BLAST binary"
+      enum: ["blastn", "blastp"]
+      default: "blastn"
+    evalue:
+      type: "number"
+      title: "Max E-value"
+      default: 0.001
+      minimum: 0.0
+    max_target_seqs:
+      type: "integer"
+      title: "Max target sequences"
+      default: 25
+      minimum: 1
+
+command:
+  - "{params.program}"
+  - "-query"
+  - "{inputs.query}"
+  - "-subject"
+  - "{inputs.subject}"
+  - "-evalue"
+  - "{params.evalue}"
+  - "-max_target_seqs"
+  - "{params.max_target_seqs}"
+  - "-outfmt"
+  - "6 qseqid sseqid pident length mismatch gapopen qstart qend sstart send evalue bitscore"
+  - "-out"
+  - "{out_dir}/{inputs.query.stem}_local.blast.tsv"
+
+outputs:
+  - name: "blast_hits"
+    artifact_type: "table_tsv"
+    glob: "*_local.blast.tsv"
+    required: true
+    viewer_hint: "table"
+
+resources:
+  default_threads: 2
+  default_memory_gb: 4

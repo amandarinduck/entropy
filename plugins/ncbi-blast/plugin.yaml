@@ -1,0 +1,73 @@
+api_version: "1.0"
+id: "ncbi-blast"
+name: "NCBI BLAST (BLASTn / BLASTp Remote)"
+version: "1.0.0"
+description: "Built-in in-process BLASTn, BLASTp, BLASTx, and tBLASTn search against NCBI databases (core_nt, nt, nr, swissprot, pdb) via the NCBI BLAST URL API."
+category: "sequence_analysis"
+license: "GPL-3.0-or-later"
+homepage: "https://blast.ncbi.nlm.nih.gov/"
+
+runtime:
+  backend: "in_process"
+
+inputs:
+  - name: "query"
+    label: "Query Sequence (FASTA / GenBank)"
+    artifact_types: ["fasta", "protein_fasta", "genbank"]
+    extensions: [".fasta", ".fa", ".fna", ".faa", ".gb", ".gbk", ".gbff"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+
+params_schema:
+  type: "object"
+  properties:
+    program:
+      type: "string"
+      title: "BLAST program"
+      enum: ["blastn", "blastp", "blastx", "tblastn"]
+      default: "blastn"
+    database:
+      type: "string"
+      title: "NCBI database"
+      enum: ["core_nt", "nt", "refseq_select_rna", "swissprot", "pdb", "nr", "refseq_select_prot"]
+      default: "core_nt"
+    max_hits:
+      type: "integer"
+      title: "Maximum hits"
+      default: 25
+      minimum: 1
+      maximum: 100
+    evalue:
+      type: "number"
+      title: "Max E-value threshold"
+      default: 0.01
+      minimum: 0.0
+    query_start:
+      type: "integer"
+      title: "Query start (1-based, 0 = full sequence)"
+      default: 0
+      minimum: 0
+    query_end:
+      type: "integer"
+      title: "Query end (0 = full sequence)"
+      default: 0
+      minimum: 0
+
+adapter: "adapter.py:NcbiBlastAdapter"
+
+outputs:
+  - name: "blast_hits"
+    artifact_type: "table_tsv"
+    glob: "*.blast.tsv"
+    required: true
+    viewer_hint: "table"
+  - name: "blast_summary"
+    artifact_type: "json_metrics"
+    glob: "*.blast.json"
+    required: false
+    viewer_hint: "table"
+
+resources:
+  default_threads: 1
+  default_memory_gb: 1

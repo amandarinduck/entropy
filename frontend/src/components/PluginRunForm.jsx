@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Play } from 'lucide-react';
 
-export default function PluginRunForm({ pluginRec, artifacts, initialInputs = {}, onClose, onSubmit }) {
+export default function PluginRunForm({ pluginRec, artifacts, initialInputs = {}, initialParams = {}, onClose, onSubmit }) {
   const m = pluginRec.manifest;
   const props = m.params_schema?.properties || {};
 
@@ -21,7 +21,8 @@ export default function PluginRunForm({ pluginRec, artifacts, initialInputs = {}
   const [params, setParams] = useState(() => {
     const out = {};
     Object.entries(props).forEach(([k, p]) => {
-      out[k] = p.default !== undefined ? p.default : p.type === 'boolean' ? false : '';
+      if (initialParams[k] !== undefined) out[k] = initialParams[k];
+      else out[k] = p.default !== undefined ? p.default : p.type === 'boolean' ? false : '';
     });
     return out;
   });

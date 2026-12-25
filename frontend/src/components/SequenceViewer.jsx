@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Plus, Trash2, Play } from 'lucide-react';
+import { Download, Plus, Trash2, Play, Search } from 'lucide-react';
 import { api } from '../api.js';
 
 const FEAT_COLORS = {
@@ -271,7 +271,21 @@ export default function SequenceViewer({ projectId, artifact, data, editCount, o
             <Download size={13} /> GenBank
           </a>
           <button className="btn btn-sm" onClick={() => onRunPlugin('seq-stats', { sequence: [artifact.id] })}>
-            <Play size={13} /> Run Seq Stats
+            <Play size={13} /> Seq Stats
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() =>
+              onRunPlugin(
+                'ncbi-blast',
+                { query: [artifact.id] },
+                stats.is_protein
+                  ? { program: 'blastp', database: 'swissprot' }
+                  : { program: 'blastn', database: 'core_nt' },
+              )
+            }
+          >
+            <Search size={13} /> {stats.is_protein ? 'BLASTp' : 'BLASTn'}
           </button>
         </div>
       </div>

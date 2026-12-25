@@ -210,10 +210,10 @@ export default function App() {
     }
   };
 
-  const openPluginModal = (pluginId, initialInputs = {}) => {
+  const openPluginModal = (pluginId, initialInputs = {}, initialParams = {}) => {
     const rec = plugins.find((p) => p.manifest.id === pluginId);
     if (!rec) return notify(`Plugin '${pluginId}' not found`, true);
-    setModalPlugin({ rec, initialInputs });
+    setModalPlugin({ rec, initialInputs, initialParams });
   };
 
   const handleSubmitJob = async (pluginId, inputs, params) => {
@@ -697,6 +697,7 @@ export default function App() {
           pluginRec={modalPlugin.rec}
           artifacts={tree.artifacts || []}
           initialInputs={modalPlugin.initialInputs}
+          initialParams={modalPlugin.initialParams}
           onClose={() => setModalPlugin(null)}
           onSubmit={handleSubmitJob}
         />

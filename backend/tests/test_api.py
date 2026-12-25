@@ -241,3 +241,48 @@ def test_structure_3d_and_kabsch_alignment(client_and_token):
     assert v_aln["data"]["chains"] == ["A", "B"]
 
 
+def test_blast_plugins_and_xml_parser(client_and_token):
+    client, headers, _ = client_and_token
+    plugins = client.get("/api/v1/plugins", headers=headers).json()
+    ids = {p["manifest"]["id"] for p in plugins}
+    assert {"ncbi-blast", "blast-plus"} <= ids
+
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ncbi_blast_adapter", ROOT / "plugins" / "ncbi-blast" / "adapter.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    sample_xml = """<?xml version="1.0"?>
+    <BlastOutput>
+      <BlastOutput_query-len>100</BlastOutput_query-len>
+      <BlastOutput_iterations><Iteration><Iteration_hits>
+        <Hit>
+          <Hit_accession>NM_000546</Hit_accession>
+          <Hit_def>Homo sapiens tumor protein p53 (TP53), mRNA</Hit_def>
+          <Hit_len>2512</Hit_len>
+          <Hit_hsps><Hsp>
+            <Hsp_bit-score>182.4</Hsp_bit-score>
+            <Hsp_evalue>1.5e-44</Hsp_evalue>
+            <Hsp_query-from>1</Hsp_query-from>
+            <Hsp_query-to>98</Hsp_query-to>
+            <Hsp_hit-from>100</Hsp_hit-from>
+            <Hsp_hit-to>197</Hsp_hit-to>
+            <Hsp_identity>96</Hsp_identity>
+            <Hsp_align-len>98</Hsp_align-len>
+          </Hsp></Hit_hsps>
+        </Hit>
+      </Iteration_hits></Iteration></BlastOutput_iterations>
+    </BlastOutput>"""
+    hits = mod.parse_blast_xml(sample_xml)
+    assert len(hits) == 1
+    assert hits[0]["accession"] == "NM_000546"
+    assert hits[0]["identity_pct"] == 97.96
+    assert hits[0]["query_cov_pct"] == 98.0
+
+    # Validation catches mismatched program & database
+    adapter = mod.NcbiBlastAdapter()
+    errs = adapter.validate_inputs(None, {}, {"program": "blastn", "database": "swissprot"})
+    assert errs and "nucleotide" in errs[0]
+
+
+
