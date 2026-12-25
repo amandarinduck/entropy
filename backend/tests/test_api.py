@@ -72,11 +72,45 @@ def test_all_bundled_plugins_discovered_and_foss(client_and_token):
     assert all(p["foss_compliant"] for p in plugins)
 
 
-def test_demo_project_viewers_and_annotations(client_and_token):
+def _demo_pid(client: TestClient, headers: dict[str, str]) -> str:
+    projs = client.get("/api/v1/projects", headers=headers).json()
+    return next(p["id"] for p in projs if p.get("is_demo"))
+
+
+def test_default_blank_workspace_and_project_crud(client_and_token):
     client, headers, _ = client_and_token
     projs = client.get("/api/v1/projects", headers=headers).json()
-    assert len(projs) == 1
-    pid = projs[0]["id"]
+    assert len(projs) == 2
+    blank = next(p for p in projs if not p["is_demo"])
+    demo = next(p for p in projs if p["is_demo"])
+    assert blank["name"] == "My Workspace"
+    assert demo["name"] == "Demo Lab Project"
+
+    # Blank workspace starts empty
+    blank_tree = client.get(f"/api/v1/projects/{blank['id']}/tree", headers=headers).json()
+    assert blank_tree["artifacts"] == []
+
+    # Create a new project
+    created = client.post(
+        "/api/v1/projects",
+        headers=headers,
+        json={"name": "CRISPR Screen", "description": "Pilot screen"},
+    )
+    assert created.status_code == 200
+    cp = created.json()
+    assert cp["name"] == "CRISPR Screen" and cp["is_demo"] is False
+
+    # Cannot delete built-in demo project
+    assert client.delete(f"/api/v1/projects/{demo['id']}", headers=headers).status_code == 400
+
+    # Can delete user-created project
+    assert client.delete(f"/api/v1/projects/{cp['id']}", headers=headers).status_code == 200
+    assert client.get(f"/api/v1/projects/{cp['id']}/tree", headers=headers).status_code == 404
+
+
+def test_demo_project_viewers_and_annotations(client_and_token):
+    client, headers, _ = client_and_token
+    pid = _demo_pid(client, headers)
     tree = client.get(f"/api/v1/projects/{pid}/tree", headers=headers).json()
     by_name = {a["name"]: a for a in tree["artifacts"]}
 
@@ -122,8 +156,14 @@ def test_demo_project_viewers_and_annotations(client_and_token):
     assert d_view["kind"] == "de_dashboard" and d_view["data"]["up_count"] > 0 and d_view["data"]["down_count"] > 0
 
     qc = by_name["sampleA_fastp.html"]
+    qc_view = client.get(f"/api/v1/projects/{pid}/artifacts/{qc['id']}/view", headers=headers).json()
+    assert qc_view["kind"] == "html_report"
+    assert "QC Summary" in (qc_view["data"]["html"] or "")
     qc_raw = client.get(f"/api/v1/projects/{pid}/artifacts/{qc['id']}/data", headers=headers)
     assert "sandbox" in qc_raw.headers.get("content-security-policy", "")
+    assert qc_raw.headers.get("content-disposition", "").startswith("inline")
+    qc_dl = client.get(f"/api/v1/projects/{pid}/artifacts/{qc['id']}/data?download=1", headers=headers)
+    assert qc_dl.headers.get("content-disposition", "").startswith("attachment")
 
     vcf = by_name["sample_variants.vcf"]
     v_view = client.get(f"/api/v1/projects/{pid}/artifacts/{vcf['id']}/view", headers=headers).json()
@@ -132,7 +172,7 @@ def test_demo_project_viewers_and_annotations(client_and_token):
 
 def test_in_process_seq_stats_job_end_to_end(client_and_token):
     client, headers, _ = client_and_token
-    pid = client.get("/api/v1/projects", headers=headers).json()[0]["id"]
+    pid = _demo_pid(client, headers)
     arts = client.get(f"/api/v1/projects/{pid}/tree", headers=headers).json()["artifacts"]
     gbk = next(a for a in arts if a["name"] == "pDemo_GFP.gbk")
 
@@ -155,6 +195,14 @@ def test_in_process_seq_stats_job_end_to_end(client_and_token):
     assert job["command_str"] == "in_process:seq-stats"
     assert len(job["outputs"]) == 2
 
+    # Verify generated HTML report renders inline and includes HTML body for sandboxed srcDoc
+    html_out = next(o for o in job["outputs"] if o["output_name"] == "stats_html")
+    h_view = client.get(f"/api/v1/projects/{pid}/artifacts/{html_out['id']}/view", headers=headers).json()
+    assert h_view["kind"] == "html_report"
+    assert "Sequence Stats:" in (h_view["data"]["html"] or "")
+    h_raw = client.get(f"/api/v1/projects/{pid}/artifacts/{html_out['id']}/data", headers=headers)
+    assert h_raw.headers.get("content-disposition", "").startswith("inline")
+
     logs_resp = client.get(f"/api/v1/jobs/{jid}/logs", headers=headers)
     assert logs_resp.status_code == 200
     logs = logs_resp.json()
@@ -173,7 +221,7 @@ def test_public_accession_validation():
 
 def test_text_artifact_and_igv_view(client_and_token):
     client, headers, _ = client_and_token
-    pid = client.get("/api/v1/projects", headers=headers).json()[0]["id"]
+    pid = _demo_pid(client, headers)
 
     # Create sample sheet via /artifacts/text
     res = client.post(
@@ -206,7 +254,7 @@ def test_text_artifact_and_igv_view(client_and_token):
 
 def test_structure_3d_and_kabsch_alignment(client_and_token):
     client, headers, _ = client_and_token
-    pid = client.get("/api/v1/projects", headers=headers).json()[0]["id"]
+    pid = _demo_pid(client, headers)
     arts = client.get(f"/api/v1/projects/{pid}/tree", headers=headers).json()["artifacts"]
     pdb_a = next(a for a in arts if a["name"] == "demo_helix_A.pdb")
     pdb_b = next(a for a in arts if a["name"] == "demo_helix_B.pdb")

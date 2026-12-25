@@ -30,6 +30,7 @@ export const api = {
   listProjects: () => request('/api/v1/projects'),
   createProject: (name, description = '') =>
     request('/api/v1/projects', { method: 'POST', body: JSON.stringify({ name, description }) }),
+  deleteProject: (pid) => request(`/api/v1/projects/${pid}`, { method: 'DELETE' }),
   getTree: (pid) => request(`/api/v1/projects/${pid}/tree`),
   createFolder: (pid, name) =>
     request(`/api/v1/projects/${pid}/folders`, { method: 'POST', body: JSON.stringify({ name }) }),

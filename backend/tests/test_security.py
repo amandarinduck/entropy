@@ -41,7 +41,8 @@ def sec_client(tmp_path: Path):
 # ── SEC-01: Schema param validation & argv[0] injection ───────────────────
 def test_sec01_rejects_enum_bypass_and_unknown_params(sec_client):
     client, headers, _, _ = sec_client
-    pid = client.get("/api/v1/projects", headers=headers).json()[0]["id"]
+    projs = client.get("/api/v1/projects", headers=headers).json()
+    pid = next(p["id"] for p in projs if p.get("is_demo"))
     arts = client.get(f"/api/v1/projects/{pid}/tree", headers=headers).json()["artifacts"]
     gbk = next(a for a in arts if a["name"] == "pDemo_GFP.gbk")
 

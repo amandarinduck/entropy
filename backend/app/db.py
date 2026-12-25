@@ -156,6 +156,11 @@ class Database:
             )
         return {"id": pid, "name": name, "description": description, "created_at": ts}
 
+    def delete_project(self, project_id: str) -> bool:
+        with self.connect() as conn:
+            cur = conn.execute("DELETE FROM projects WHERE id = ?", (project_id,))
+            return cur.rowcount > 0
+
     def create_folder(
         self, project_id: str, name: str, parent_id: str | None = None
     ) -> dict[str, Any]:

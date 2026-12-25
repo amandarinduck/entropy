@@ -37,7 +37,7 @@ from .parsers.tables import parse_deg_table, parse_msa_file, parse_table_file
 from .plugins.manager import PluginManager
 from .plugins.runner import JobRunner
 from .public_data import fetch_public_record, search_public_db
-from .seed import ensure_demo_project
+from .seed import DEMO_PROJECT_NAME, ensure_demo_project
 
 
 class ProjectCreate(BaseModel):
@@ -180,13 +180,35 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     # ── Projects & Folders ────────────────────────────────────────────────
     @app.get("/api/v1/projects")
     def list_projects() -> list[dict[str, Any]]:
-        return db.list_projects()
+        out = []
+        for p in db.list_projects():
+            p["is_demo"] = p["name"] == DEMO_PROJECT_NAME
+            out.append(p)
+        return out
 
     @app.post("/api/v1/projects")
     def create_project(body: ProjectCreate) -> dict[str, Any]:
-        proj = db.create_project(body.name.strip() or "Untitled Project", body.description)
+        name = body.name.strip()[:120] or "Untitled Project"
+        if name == DEMO_PROJECT_NAME:
+            raise HTTPException(400, f"'{DEMO_PROJECT_NAME}' is reserved for the built-in demo workspace")
+        proj = db.create_project(name, body.description.strip()[:500])
         (cfg.projects_dir / proj["id"] / "artifacts").mkdir(parents=True, exist_ok=True)
+        (cfg.projects_dir / proj["id"] / "logs").mkdir(parents=True, exist_ok=True)
+        proj["is_demo"] = False
         return proj
+
+    @app.delete("/api/v1/projects/{pid}")
+    def delete_project(pid: str) -> dict[str, Any]:
+        proj = db.get_project(pid)
+        if not proj:
+            raise HTTPException(404, "Project not found")
+        if proj["name"] == DEMO_PROJECT_NAME:
+            raise HTTPException(400, "Cannot delete the built-in Demo Lab Project")
+        db.delete_project(pid)
+        proj_dir = (cfg.projects_dir / pid).resolve()
+        if proj_dir.exists() and is_path_within(proj_dir, [cfg.projects_dir]):
+            shutil.rmtree(proj_dir, ignore_errors=True)
+        return {"deleted": True, "id": pid}
 
     @app.get("/api/v1/projects/{pid}/tree")
     def get_project_tree(pid: str) -> dict[str, Any]:
@@ -347,17 +369,28 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         return None
 
     @app.get("/api/v1/projects/{pid}/artifacts/{aid}/data")
-    def download_artifact_data(pid: str, aid: str) -> FileResponse:
+    def download_artifact_data(
+        pid: str, aid: str, download: bool = Query(False)
+    ) -> FileResponse:
         art, p = _get_safe_artifact(pid, aid)
         media_type, _ = mimetypes.guess_type(p.name)
         headers: dict[str, str] = {"Accept-Ranges": "bytes"}
+        disposition = "attachment"
         if art["artifact_type"] == "html_report":
+            media_type = "text/html; charset=utf-8"
+            disposition = "attachment" if download else "inline"
             # Prevent inline report HTML from accessing parent session cookies/DOM or exfiltrating over network
             headers["Content-Security-Policy"] = (
                 "sandbox allow-scripts; default-src 'none'; connect-src 'none'; "
-                "img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+                "img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
             )
-        return FileResponse(p, media_type=media_type or "application/octet-stream", filename=art["name"], headers=headers)
+        return FileResponse(
+            p,
+            media_type=media_type or "application/octet-stream",
+            filename=art["name"],
+            content_disposition_type=disposition,
+            headers=headers,
+        )
 
     @app.get("/api/v1/projects/{pid}/artifacts/{aid}/index")
     def download_artifact_index(pid: str, aid: str) -> FileResponse:
@@ -415,10 +448,20 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 },
             }
         if hint == "html_report":
+            max_inline_bytes = 5 * 1024 * 1024
+            raw_html = (
+                p.read_text(encoding="utf-8", errors="replace")
+                if p.stat().st_size <= max_inline_bytes
+                else None
+            )
             return {
                 "kind": "html_report",
                 "artifact": art,
-                "data": {"url": f"/api/v1/projects/{pid}/artifacts/{aid}/data"},
+                "data": {
+                    "url": f"/api/v1/projects/{pid}/artifacts/{aid}/data",
+                    "download_url": f"/api/v1/projects/{pid}/artifacts/{aid}/data?download=1",
+                    "html": raw_html,
+                },
             }
         if hint == "table":
             return {"kind": "table", "artifact": art, "data": parse_table_file(p)}

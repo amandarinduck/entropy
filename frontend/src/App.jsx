@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlignLeft,
+  BookOpen,
   Box,
   ChevronDown,
   ChevronRight,
@@ -12,16 +13,19 @@ import {
   FlaskConical,
   Folder,
   FolderOpen,
+  FolderPlus,
   GitBranch,
   Globe,
   Layers,
   Moon,
+  Plus,
   Puzzle,
   StopCircle,
   Sun,
   Terminal,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { api } from './api.js';
 import SequenceViewer from './components/SequenceViewer.jsx';
@@ -60,15 +64,19 @@ function statusBadgeClass(status) {
   return 'badge-neutral';
 }
 
+function isDemoProject(p) {
+  return Boolean(p?.is_demo || p?.name === 'Demo Lab Project');
+}
+
 export default function App() {
   const [projects, setProjects] = useState([]);
-  const [activePid, setActivePid] = useState(null);
+  const [userPid, setUserPid] = useState(null);
   const [tree, setTree] = useState({ folders: [], artifacts: [] });
   const [plugins, setPlugins] = useState([]);
   const [jobs, setJobs] = useState([]);
   const [health, setHealth] = useState(null);
 
-  const [mode, setMode] = useState('workspace'); // workspace | plugins | public
+  const [mode, setMode] = useState('workspace'); // workspace | demo | de_setup | public | plugins
   const [selectedAid, setSelectedAid] = useState(null);
   const [viewPayload, setViewPayload] = useState(null);
   const [lineage, setLineage] = useState(null);
@@ -83,8 +91,26 @@ export default function App() {
   const [activeJobId, setActiveJobId] = useState(null);
   const [jobLogs, setJobLogs] = useState({});
   const [modalPlugin, setModalPlugin] = useState(null); // { rec, initialInputs }
+  const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectDesc, setNewProjectDesc] = useState('');
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState('');
   const [toast, setToast] = useState(null);
   const termSeqRef = useRef(0);
+
+  const demoProject = useMemo(() => projects.find(isDemoProject) || null, [projects]);
+  const userProjects = useMemo(() => projects.filter((p) => !isDemoProject(p)), [projects]);
+  const activePid = useMemo(() => {
+    if (mode === 'demo') return demoProject?.id || null;
+    return userPid || userProjects[0]?.id || demoProject?.id || null;
+  }, [mode, demoProject, userPid, userProjects]);
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activePid) || null,
+    [projects, activePid],
+  );
+  const isFileViewMode = mode === 'workspace' || mode === 'demo';
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -137,8 +163,11 @@ export default function App() {
         const [h, projs] = await Promise.all([api.health(), api.listProjects()]);
         setHealth(h);
         setProjects(projs);
-        if (projs.length) {
-          setActivePid(projs[0].id);
+        const firstUser = projs.find((p) => !isDemoProject(p));
+        if (firstUser) {
+          setUserPid(firstUser.id);
+        } else if (projs.length) {
+          setUserPid(projs[0].id);
         }
         await loadPlugins();
       } catch (err) {
@@ -148,15 +177,24 @@ export default function App() {
   }, [loadPlugins, notify]);
 
   useEffect(() => {
-    if (!activePid) return;
+    if (!activePid) {
+      setTree({ folders: [], artifacts: [] });
+      setJobs([]);
+      return;
+    }
+    let cancelled = false;
     (async () => {
       const t = await loadTree(activePid);
       await loadJobs(activePid);
-      if (t?.artifacts?.length && !selectedAid) {
+      if (cancelled) return;
+      if (mode === 'demo' && t?.artifacts?.length) {
         const preferred = t.artifacts.find((a) => a.artifact_type === 'genbank') || t.artifacts[0];
-        setSelectedAid(preferred.id);
+        setSelectedAid((prev) => (prev && t.artifacts.some((a) => a.id === prev) ? prev : preferred.id));
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [activePid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const refreshArtifactView = useCallback(async (pid, aid) => {
@@ -177,8 +215,82 @@ export default function App() {
   useEffect(() => {
     if (activePid && selectedAid) {
       refreshArtifactView(activePid, selectedAid);
+    } else {
+      setViewPayload(null);
+      setLineage(null);
     }
   }, [activePid, selectedAid, refreshArtifactView]);
+
+  const switchMode = (nextMode) => {
+    const leavingDemo = mode === 'demo' && nextMode !== 'demo';
+    const enteringDemo = mode !== 'demo' && nextMode === 'demo';
+    if (leavingDemo || enteringDemo) {
+      setSelectedAid(null);
+      setViewPayload(null);
+      setLineage(null);
+      setActiveJobId(null);
+      setTreeFilter('');
+    }
+    setMode(nextMode);
+  };
+
+  const handleCreateProject = async (e) => {
+    e.preventDefault();
+    const trimmed = newProjectName.trim();
+    if (!trimmed) return;
+    setCreatingProject(true);
+    try {
+      const created = await api.createProject(trimmed, newProjectDesc.trim());
+      setProjects((prev) => [created, ...prev]);
+      setUserPid(created.id);
+      setSelectedAid(null);
+      setViewPayload(null);
+      setLineage(null);
+      setActiveJobId(null);
+      setMode('workspace');
+      setNewProjectOpen(false);
+      setNewProjectName('');
+      setNewProjectDesc('');
+      notify(`Created project "${created.name}"`);
+    } catch (err) {
+      notify(err.message, true);
+    } finally {
+      setCreatingProject(false);
+    }
+  };
+
+  const handleDeleteProject = async () => {
+    if (!activeProject || isDemoProject(activeProject) || userProjects.length <= 1) return;
+    if (!window.confirm(`Delete project "${activeProject.name}" and all its managed files?`)) return;
+    try {
+      await api.deleteProject(activeProject.id);
+      const remaining = projects.filter((p) => p.id !== activeProject.id);
+      setProjects(remaining);
+      const nextUser = remaining.find((p) => !isDemoProject(p));
+      setUserPid(nextUser ? nextUser.id : null);
+      setSelectedAid(null);
+      setViewPayload(null);
+      setLineage(null);
+      notify(`Deleted project "${activeProject.name}"`);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
+
+  const handleCreateFolder = async (e) => {
+    e.preventDefault();
+    const trimmed = newFolderName.trim();
+    if (!trimmed || !activePid) return;
+    try {
+      await api.createFolder(activePid, trimmed);
+      await loadTree(activePid);
+      setNewFolderName('');
+      setNewFolderOpen(false);
+      notify(`Created folder "${trimmed}"`);
+    } catch (err) {
+      notify(err.message, true);
+    }
+  };
 
   const handleImport = async (e) => {
     const file = e.target.files?.[0];
@@ -187,7 +299,7 @@ export default function App() {
       const art = await api.importFile(activePid, file);
       await loadTree(activePid);
       setSelectedAid(art.id);
-      setMode('workspace');
+      if (!isFileViewMode) setMode('workspace');
       notify(`Imported ${art.name}`);
     } catch (err) {
       notify(err.message, true);
@@ -322,35 +434,67 @@ export default function App() {
         </div>
 
         <nav className="wb-nav-pills">
-          <button className={`wb-nav-pill ${mode === 'workspace' ? 'active' : ''}`} onClick={() => setMode('workspace')}>
+          <button className={`wb-nav-pill ${mode === 'workspace' ? 'active' : ''}`} onClick={() => switchMode('workspace')}>
             <Database size={13} /> Workspace
           </button>
-          <button className={`wb-nav-pill ${mode === 'de_setup' ? 'active' : ''}`} onClick={() => setMode('de_setup')}>
+          <button className={`wb-nav-pill ${mode === 'de_setup' ? 'active' : ''}`} onClick={() => switchMode('de_setup')}>
             <FlaskConical size={13} /> DE Setup
           </button>
-          <button className={`wb-nav-pill ${mode === 'public' ? 'active' : ''}`} onClick={() => setMode('public')}>
+          <button className={`wb-nav-pill ${mode === 'public' ? 'active' : ''}`} onClick={() => switchMode('public')}>
             <Globe size={13} /> Public Data
           </button>
-          <button className={`wb-nav-pill ${mode === 'plugins' ? 'active' : ''}`} onClick={() => setMode('plugins')}>
+          <button className={`wb-nav-pill ${mode === 'plugins' ? 'active' : ''}`} onClick={() => switchMode('plugins')}>
             <Puzzle size={13} /> Plugins ({plugins.length})
           </button>
+          {demoProject && (
+            <button
+              className={`wb-nav-pill ${mode === 'demo' ? 'active' : ''}`}
+              onClick={() => switchMode('demo')}
+              title="Browse the built-in Demo Lab Project"
+            >
+              <BookOpen size={13} /> Demo
+            </button>
+          )}
         </nav>
 
         <div className="wb-topbar-actions">
-          <select
-            className="select"
-            style={{ width: 175 }}
-            value={activePid || ''}
-            onChange={(e) => {
-              setActivePid(e.target.value);
-              setSelectedAid(null);
-              setViewPayload(null);
-            }}
-          >
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          <div className="inline-row" style={{ gap: 4 }}>
+            <select
+              className="select"
+              style={{ width: 168 }}
+              aria-label="Active workspace project"
+              value={userPid || userProjects[0]?.id || ''}
+              onChange={(e) => {
+                setUserPid(e.target.value);
+                setSelectedAid(null);
+                setViewPayload(null);
+                setLineage(null);
+                if (mode === 'demo') setMode('workspace');
+              }}
+            >
+              {userProjects.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <button
+              className="btn btn-sm"
+              onClick={() => setNewProjectOpen(true)}
+              title="Create new project"
+              aria-label="Create new project"
+            >
+              <Plus size={13} /> New
+            </button>
+            {mode !== 'demo' && userProjects.length > 1 && activeProject && !isDemoProject(activeProject) && (
+              <button
+                className="btn-icon"
+                onClick={handleDeleteProject}
+                title={`Delete project "${activeProject.name}"`}
+                aria-label="Delete current project"
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </div>
           <input ref={fileInputRef} type="file" hidden onChange={handleImport} />
           <button
             className="btn btn-sm"
@@ -374,13 +518,42 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <div className={`wb-main ${mode !== 'workspace' ? 'no-inspector' : ''} ${terminalOpen ? 'with-terminal' : ''}`}>
+      <div className={`wb-main ${!isFileViewMode ? 'no-inspector' : ''} ${terminalOpen ? 'with-terminal' : ''}`}>
         {/* Left Sidebar: Project Tree */}
         <aside className="wb-sidebar">
           <div className="panel-head">
-            <span className="panel-title">Project Files</span>
-            <span className="badge badge-neutral">{(tree.artifacts || []).length}</span>
+            <div className="inline-row" style={{ gap: 6, minWidth: 0 }}>
+              <span className="panel-title" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {mode === 'demo' ? 'Demo Files' : activeProject?.name || 'Project Files'}
+              </span>
+              {mode === 'demo' && <span className="badge badge-teal">Demo</span>}
+            </div>
+            <div className="inline-row" style={{ gap: 4 }}>
+              {mode !== 'demo' && activePid && (
+                <button
+                  className="btn-icon"
+                  title="New folder"
+                  aria-label="New folder"
+                  onClick={() => setNewFolderOpen((o) => !o)}
+                >
+                  <FolderPlus size={13} />
+                </button>
+              )}
+              <span className="badge badge-neutral">{(tree.artifacts || []).length}</span>
+            </div>
           </div>
+          {newFolderOpen && mode !== 'demo' && (
+            <form onSubmit={handleCreateFolder} className="wb-sidebar-tools" style={{ gap: 4, borderBottom: '1px solid var(--border)' }}>
+              <input
+                className="input"
+                placeholder="Folder name..."
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                autoFocus
+              />
+              <button type="submit" className="btn btn-sm btn-primary">Add</button>
+            </form>
+          )}
           <div className="wb-sidebar-tools">
             <input
               className="input"
@@ -407,10 +580,10 @@ export default function App() {
                     items.map((a) => (
                       <div
                         key={a.id}
-                        className={`tree-item ${selectedAid === a.id && mode === 'workspace' ? 'active' : ''}`}
+                        className={`tree-item ${selectedAid === a.id && isFileViewMode ? 'active' : ''}`}
                         onClick={() => {
                           setSelectedAid(a.id);
-                          setMode('workspace');
+                          if (!isFileViewMode) setMode('workspace');
                         }}
                       >
                         {artifactIcon(a.artifact_type)}
@@ -430,16 +603,22 @@ export default function App() {
                 {groupedTree.ungrouped.map((a) => (
                   <div
                     key={a.id}
-                    className={`tree-item ${selectedAid === a.id && mode === 'workspace' ? 'active' : ''}`}
+                    className={`tree-item ${selectedAid === a.id && isFileViewMode ? 'active' : ''}`}
                     onClick={() => {
                       setSelectedAid(a.id);
-                      setMode('workspace');
+                      if (!isFileViewMode) setMode('workspace');
                     }}
                   >
                     {artifactIcon(a.artifact_type)}
                     <span className="tree-item-name" title={a.name}>{a.name}</span>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {(tree.artifacts || []).length === 0 && (tree.folders || []).length === 0 && (
+              <div style={{ padding: '18px 12px', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
+                No files in this project yet.
               </div>
             )}
           </div>
@@ -482,9 +661,33 @@ export default function App() {
               <div className="wb-card"><div className="empty-state">Loading artifact...</div></div>
             ) : !viewPayload ? (
               <div className="wb-card">
-                <div className="empty-state">
-                  <Dna size={30} strokeWidth={1.5} />
-                  <div>Select a file from the left tree, import data, or pull from Public Data.</div>
+                <div className="empty-state" style={{ padding: '44px 24px', gap: 12 }}>
+                  <Dna size={32} strokeWidth={1.5} color="var(--accent)" />
+                  <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {activeProject?.name || 'Workspace'}
+                  </div>
+                  <div style={{ maxWidth: 440, textAlign: 'center', lineHeight: 1.5 }}>
+                    {(tree.artifacts || []).length === 0
+                      ? activeProject?.description ||
+                        'Start by importing local sequences, traces, structures, or tables, pulling from Public Data, or exploring the built-in Demo tab.'
+                      : 'Select a file from the left tree, import data, or pull from Public Data.'}
+                  </div>
+                  <div className="inline-row" style={{ marginTop: 6, flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+                    <button className="btn btn-sm btn-primary" onClick={() => fileInputRef.current?.click()}>
+                      <Upload size={13} /> Import File
+                    </button>
+                    <button className="btn btn-sm" onClick={() => switchMode('public')}>
+                      <Globe size={13} /> Public Data
+                    </button>
+                    <button className="btn btn-sm" onClick={() => setNewProjectOpen(true)}>
+                      <Plus size={13} /> New Project
+                    </button>
+                    {demoProject && mode !== 'demo' && (
+                      <button className="btn btn-sm" onClick={() => switchMode('demo')}>
+                        <BookOpen size={13} /> Explore Demo
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : viewPayload.kind === 'sequence' ? (
@@ -532,7 +735,7 @@ export default function App() {
         </main>
 
         {/* Right Inspector */}
-        {mode === 'workspace' && (
+        {isFileViewMode && (
           <aside className="wb-inspector">
             <div className="panel-head">
               <span className="panel-title">Inspector</span>
@@ -701,6 +904,64 @@ export default function App() {
           onClose={() => setModalPlugin(null)}
           onSubmit={handleSubmitJob}
         />
+      )}
+
+      {newProjectOpen && (
+        <div className="modal-backdrop" onClick={() => setNewProjectOpen(false)}>
+          <div className="modal-box" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="inline-row" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 15 }}>Create New Project</h3>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  Starts a blank workspace with its own file tree, provenance DAG, and job history.
+                </div>
+              </div>
+              <button className="btn-icon" onClick={() => setNewProjectOpen(false)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProject}>
+              <div className="form-field">
+                <label className="form-label">
+                  Project Name <span style={{ color: 'var(--red)' }}>*</span>
+                </label>
+                <input
+                  className="input"
+                  placeholder="e.g., E. coli RNA-seq Screen"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  maxLength={120}
+                  required
+                  autoFocus
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label">Description (optional)</label>
+                <textarea
+                  className="input"
+                  rows={3}
+                  placeholder="Organism, sequencing technology, or experimental notes..."
+                  value={newProjectDesc}
+                  onChange={(e) => setNewProjectDesc(e.target.value)}
+                  maxLength={500}
+                  style={{ resize: 'vertical' }}
+                />
+              </div>
+              <div className="inline-row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+                <button type="button" className="btn btn-sm" onClick={() => setNewProjectOpen(false)}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-sm btn-primary"
+                  disabled={creatingProject || !newProjectName.trim()}
+                >
+                  <Plus size={13} /> {creatingProject ? 'Creating...' : 'Create Project'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
 
       {toast && <div className={`toast ${toast.isError ? 'error' : ''}`}>{toast.msg}</div>}

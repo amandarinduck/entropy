@@ -139,15 +139,34 @@ body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0f
 </body></html>"""
 
 
+DEMO_PROJECT_NAME = "Demo Lab Project"
+DEFAULT_WORKSPACE_NAME = "My Workspace"
+
+
+def _ensure_blank_workspace(config: AppConfig, db: Database) -> dict[str, str]:
+    proj = db.create_project(
+        name=DEFAULT_WORKSPACE_NAME,
+        description="Blank workspace for your sequences, datasets, and analyses.",
+    )
+    (config.projects_dir / proj["id"] / "artifacts").mkdir(parents=True, exist_ok=True)
+    (config.projects_dir / proj["id"] / "logs").mkdir(parents=True, exist_ok=True)
+    return proj
+
+
 def ensure_demo_project(config: AppConfig, db: Database) -> str:
-    """Seed one realistic demo project if the database is empty."""
+    """Seed the Demo Lab Project and a blank default workspace on first run."""
     projects = db.list_projects()
     if projects:
-        return projects[0]["id"]
+        # Upgrade existing single-demo databases so users also get a blank workspace
+        if len(projects) == 1 and projects[0]["name"] == DEMO_PROJECT_NAME:
+            _ensure_blank_workspace(config, db)
+            return projects[0]["id"]
+        demo = next((p for p in projects if p["name"] == DEMO_PROJECT_NAME), None)
+        return demo["id"] if demo else projects[0]["id"]
 
     proj = db.create_project(
-        name="Demo Lab Project",
-        description="Sample sequences, Sanger AB1 trace, MSA, phylogenetic tree, QC report, and RNA-seq DEG table.",
+        name=DEMO_PROJECT_NAME,
+        description="Sample sequences, Sanger AB1 trace, MSA, phylogenetic tree, QC report, 3D structures, and RNA-seq DEG table.",
     )
     pid = proj["id"]
     art_dir = config.projects_dir / pid / "artifacts"
@@ -375,4 +394,5 @@ def ensure_demo_project(config: AppConfig, db: Database) -> str:
         metadata={"residues": 20, "chains": ["A"], "note": "Rotated & slightly perturbed homolog for 3D alignment demo"},
     )
 
+    _ensure_blank_workspace(config, db)
     return pid
