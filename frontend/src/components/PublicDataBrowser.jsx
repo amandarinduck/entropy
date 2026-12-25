@@ -3,6 +3,8 @@ import { Download, ExternalLink, Search, Globe } from 'lucide-react';
 import { api } from '../api.js';
 
 const SOURCES = [
+  { id: 'rcsb_pdb', label: 'RCSB PDB (3D Structures)', placeholder: 'e.g. 1EMA, green fluorescent protein, CRISPR Cas9' },
+  { id: 'alphafold', label: 'AlphaFold DB (Predicted 3D)', placeholder: 'UniProt accession, e.g. P28482, P04637' },
   { id: 'ncbi_nuccore', label: 'NCBI Nucleotide / Sequences', placeholder: 'e.g. BRCA1 Homo sapiens, NC_000913.3, GFP' },
   { id: 'ncbi_gene', label: 'NCBI Gene', placeholder: 'e.g. TP53[sym] AND human[orgn]' },
   { id: 'ncbi_genomes', label: 'NCBI Datasets (Genomes)', placeholder: 'e.g. Escherichia coli, GCF_000005845.2' },
@@ -13,8 +15,8 @@ const SOURCES = [
 ];
 
 export default function PublicDataBrowser({ projectId, onFetched, notify }) {
-  const [source, setSource] = useState('uniprot');
-  const [query, setQuery] = useState('gene:MAPK1 AND organism_id:9606');
+  const [source, setSource] = useState('rcsb_pdb');
+  const [query, setQuery] = useState('1EMA');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [fetchingId, setFetchingId] = useState(null);
@@ -94,6 +96,12 @@ export default function PublicDataBrowser({ projectId, onFetched, notify }) {
 
       <div className="inline-row" style={{ marginBottom: 14 }}>
         <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Quick examples:</span>
+        <button className="btn btn-sm" onClick={() => { setSource('rcsb_pdb'); setQuery('1EMA'); }}>
+          GFP 3D (1EMA)
+        </button>
+        <button className="btn btn-sm" onClick={() => { setSource('alphafold'); setQuery('P28482'); }}>
+          AlphaFold MAPK1
+        </button>
         <button className="btn btn-sm" onClick={() => { setSource('ncbi_genomes'); setQuery('GCF_000005845.2'); }}>
           E. coli K-12 Genome
         </button>
@@ -102,9 +110,6 @@ export default function PublicDataBrowser({ projectId, onFetched, notify }) {
         </button>
         <button className="btn btn-sm" onClick={() => { setSource('uniprot'); setQuery('P28482'); }}>
           MAPK1 Protein
-        </button>
-        <button className="btn btn-sm" onClick={() => { setSource('ena'); setQuery('PRJNA605983'); }}>
-          ENA Study
         </button>
       </div>
 

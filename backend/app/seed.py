@@ -310,4 +310,69 @@ def ensure_demo_project(config: AppConfig, db: Database) -> str:
         metadata={"kind": "rnaseq_counts", "samples": 6},
     )
 
+    f_struct = db.create_folder(pid, "Protein Structures")
+
+    def _build_helix_pdb(title: str, rot_deg: float = 0.0, shift: tuple[float, float, float] = (0.0, 0.0, 0.0), jitter: float = 0.0) -> str:
+        rng_s = random.Random(101)
+        res_names = ["ALA", "GLU", "LEU", "LYS", "ALA", "VAL", "GLU", "GLN", "ALA", "LEU", "ILE", "LYS", "ALA", "GLU", "VAL", "LEU", "ARG", "ALA", "GLN", "ALA"]
+        rad = math.radians(rot_deg)
+        c, s = math.cos(rad), math.sin(rad)
+        lines = [
+            f"TITLE     {title}",
+            "HELIX    1   1 ALA A    1  ALA A   20  1                                  20",
+        ]
+        atom_id = 1
+        for i, res in enumerate(res_names, start=1):
+            theta = (i - 1) * math.radians(100.0)
+            z_ca = (i - 1) * 1.5
+            r_ca = 2.3
+            pts = [
+                ("N", "N", r_ca * math.cos(theta - 0.35), r_ca * math.sin(theta - 0.35), z_ca - 0.55),
+                ("CA", "C", r_ca * math.cos(theta), r_ca * math.sin(theta), z_ca),
+                ("C", "C", r_ca * math.cos(theta + 0.35), r_ca * math.sin(theta + 0.35), z_ca + 0.55),
+                ("O", "O", (r_ca + 0.6) * math.cos(theta + 0.35), (r_ca + 0.6) * math.sin(theta + 0.35), z_ca + 1.0),
+            ]
+            bfac = 92.0 - abs(i - 10.5) * 1.8
+            for aname, elem, x, y, z in pts:
+                if jitter:
+                    x += rng_s.uniform(-jitter, jitter)
+                    y += rng_s.uniform(-jitter, jitter)
+                    z += rng_s.uniform(-jitter, jitter)
+                xr = x * c - z * s + shift[0]
+                yr = y + shift[1]
+                zr = x * s + z * c + shift[2]
+                lines.append(
+                    f"ATOM  {atom_id:5d}  {aname:<3s} {res:3s} A{i:4d}    {xr:8.3f}{yr:8.3f}{zr:8.3f}  1.00{bfac:6.2f}           {elem}"
+                )
+                atom_id += 1
+        lines.append("TER")
+        lines.append("END")
+        return "\n".join(lines) + "\n"
+
+    pdb_a = art_dir / "demo_helix_A.pdb"
+    pdb_a.write_text(_build_helix_pdb("SYNTHETIC 20-RESIDUE ALPHA HELIX (TARGET A)"), encoding="utf-8")
+    db.create_artifact(
+        project_id=pid,
+        folder_id=f_struct["id"],
+        name="demo_helix_A.pdb",
+        artifact_type="structure_pdb",
+        seq_tech="any",
+        file_path=pdb_a,
+        viewer_hint="structure_3d",
+        metadata={"residues": 20, "chains": ["A"]},
+    )
+
+    pdb_b = art_dir / "demo_helix_B.pdb"
+    pdb_b.write_text(_build_helix_pdb("SYNTHETIC 20-RESIDUE ALPHA HELIX (MOBILE B, ROTATED)", rot_deg=48.0, shift=(14.0, -6.5, 9.0), jitter=0.22), encoding="utf-8")
+    db.create_artifact(
+        project_id=pid,
+        folder_id=f_struct["id"],
+        name="demo_helix_B.pdb",
+        artifact_type="structure_pdb",
+        seq_tech="any",
+        file_path=pdb_b,
+        viewer_hint="structure_3d",
+        metadata={"residues": 20, "chains": ["A"], "note": "Rotated & slightly perturbed homolog for 3D alignment demo"},
+    )
+
     return pid

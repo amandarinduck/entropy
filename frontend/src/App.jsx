@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlignLeft,
+  Box,
   ChevronDown,
   ChevronRight,
   Database,
@@ -38,9 +39,11 @@ import TerminalSideView from './components/TerminalSideView.jsx';
 import VariantTrackViewer from './components/VariantTrackViewer.jsx';
 import IgvAlignmentViewer from './components/IgvAlignmentViewer.jsx';
 import ContrastBuilder from './components/ContrastBuilder.jsx';
+import Structure3DViewer from './components/Structure3DViewer.jsx';
 
 function artifactIcon(type) {
   if (['fasta', 'protein_fasta', 'genbank'].includes(type)) return <Dna size={14} color="var(--accent)" />;
+  if (['structure_pdb', 'structure_cif'].includes(type)) return <Box size={14} color="#0284c7" />;
   if (['sanger_ab1', 'sanger_scf'].includes(type)) return <Activity size={14} color="var(--blue)" />;
   if (type === 'msa') return <AlignLeft size={14} color="#0284c7" />;
   if (type === 'newick') return <GitBranch size={14} color="#15803d" />;
@@ -502,6 +505,13 @@ export default function App() {
               <TreeViewer artifact={viewPayload.artifact} data={viewPayload.data} />
             ) : viewPayload.kind === 'de_dashboard' ? (
               <DeDashboard artifact={viewPayload.artifact} data={viewPayload.data} />
+            ) : viewPayload.kind === 'structure_3d' ? (
+              <Structure3DViewer
+                artifact={viewPayload.artifact}
+                data={viewPayload.data}
+                theme={theme}
+                onRunPlugin={openPluginModal}
+              />
             ) : viewPayload.kind === 'igv' ? (
               <IgvAlignmentViewer artifact={viewPayload.artifact} data={viewPayload.data} onRunPlugin={openPluginModal} />
             ) : viewPayload.kind === 'html_report' ? (

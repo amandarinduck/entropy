@@ -16,11 +16,17 @@ function featColor(type) {
 }
 
 function CircularMap({ length, features, selectedId, onSelect }) {
-  const width = 380;
-  const height = 350;
+  const width = 440;
+  const height = 370;
   const cx = width / 2;
   const cy = height / 2;
   const r = 92;
+  const count = features.length;
+
+  // Scale label typography and truncation smoothly as feature count grows
+  const fontSize = count <= 6 ? 10.5 : count <= 10 ? 9.5 : count <= 16 ? 8.5 : 7.5;
+  const maxChars = count <= 8 ? 16 : count <= 14 ? 13 : 10;
+  const minGapY = fontSize + 4;
 
   const arcPath = (start, end, radius) => {
     const total = Math.max(length, 1);
@@ -34,44 +40,97 @@ function CircularMap({ length, features, selectedId, onSelect }) {
     return `M ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2}`;
   };
 
+  // Place outer labels on left/right columns with greedy vertical collision avoidance
+  const placed = useMemo(() => {
+    const total = Math.max(length, 1);
+    const items = features.map((f, idx) => {
+      const ringR = f.strand < 0 ? r - 12 : r + 12;
+      const midAngle = (((f.start + f.end) / 2 - 1) / total) * Math.PI * 2 - Math.PI / 2;
+      const ax = cx + ringR * Math.cos(midAngle);
+      const ay = cy + ringR * Math.sin(midAngle);
+      const labelR = r + 32;
+      const rawX = cx + labelR * Math.cos(midAngle);
+      const rawY = cy + labelR * Math.sin(midAngle);
+      const side = Math.cos(midAngle) >= 0 ? 'right' : 'left';
+      return { f, idx, ringR, midAngle, ax, ay, rawX, rawY, lx: rawX, ly: rawY, side };
+    });
+
+    ['right', 'left'].forEach((side) => {
+      const group = items.filter((it) => it.side === side).sort((a, b) => a.rawY - b.rawY);
+      // Forward pass: push overlapping labels downward
+      for (let i = 1; i < group.length; i++) {
+        if (group[i].ly - group[i - 1].ly < minGapY) {
+          group[i].ly = group[i - 1].ly + minGapY;
+        }
+      }
+      // Clamp bottom and push upward if needed
+      const maxY = height - 14;
+      const minY = 14;
+      if (group.length && group[group.length - 1].ly > maxY) {
+        group[group.length - 1].ly = maxY;
+        for (let i = group.length - 2; i >= 0; i--) {
+          if (group[i + 1].ly - group[i].ly < minGapY) {
+            group[i].ly = group[i + 1].ly - minGapY;
+          }
+        }
+      }
+      group.forEach((it) => {
+        it.ly = Math.max(minY, Math.min(maxY, it.ly));
+        const dy = Math.abs(it.ly - cy);
+        const horiz = Math.sqrt(Math.max(0, (r + 36) ** 2 - Math.min(dy, r + 28) ** 2));
+        it.lx = side === 'right' ? Math.min(width - 78, cx + Math.max(horiz, 36)) : Math.max(78, cx - Math.max(horiz, 36));
+      });
+    });
+
+    return items;
+  }, [features, length, minGapY]);
+
   return (
-    <svg width="100%" viewBox={`0 0 ${width} ${height}`} style={{ display: 'block', margin: '0 auto', maxWidth: 380 }}>
-      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#cbd5e1" strokeWidth="4" />
-      <text x={cx} y={cy - 6} textAnchor="middle" fontSize="13" fontWeight="700" fill="#14202b">
+    <svg width="100%" viewBox={`0 0 ${width} ${height}`} style={{ display: 'block', margin: '0 auto', maxWidth: 440 }}>
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="var(--border-strong)" strokeWidth="4" />
+      <text x={cx} y={cy - 6} textAnchor="middle" fontSize="13" fontWeight="700" fill="var(--text-primary)">
         Circular Map
       </text>
-      <text x={cx} y={cy + 12} textAnchor="middle" fontSize="11" fill="#6f8090" fontFamily="var(--font-mono)">
+      <text x={cx} y={cy + 12} textAnchor="middle" fontSize="11" fill="var(--text-muted)" fontFamily="var(--font-mono)">
         {length.toLocaleString()} bp
       </text>
-      {features.map((f, idx) => {
-        const ringR = f.strand < 0 ? r - 13 : r + 13;
-        const midAngle = (((f.start + f.end) / 2 - 1) / Math.max(length, 1)) * Math.PI * 2 - Math.PI / 2;
-        const labelR = f.strand < 0 ? r - 30 : r + 30;
-        const lx = cx + labelR * Math.cos(midAngle);
-        const ly = cy + labelR * Math.sin(midAngle);
-        const cosA = Math.cos(midAngle);
-        const anchor = Math.abs(cosA) < 0.25 ? 'middle' : cosA > 0 ? 'start' : 'end';
+      {placed.map((it) => {
+        const { f, idx, ringR, ax, ay, lx, ly, side } = it;
         const active = selectedId === f.id;
+        const label = (f.label || f.type);
+        const shortLabel = label.length > maxChars ? `${label.slice(0, maxChars - 1)}…` : label;
+        const anchor = side === 'right' ? 'start' : 'end';
+        const lineEndX = side === 'right' ? lx - 4 : lx + 4;
         return (
           <g key={f.id || idx} onClick={() => onSelect(f.id)} style={{ cursor: 'pointer' }}>
             <path
               d={arcPath(f.start, f.end, ringR)}
               fill="none"
               stroke={featColor(f.type)}
-              strokeWidth={active ? 11 : 8}
+              strokeWidth={active ? 10 : 7.5}
               strokeLinecap="butt"
-              opacity={active ? 1 : 0.85}
+              opacity={active ? 1 : 0.88}
+            />
+            <line
+              x1={ax}
+              y1={ay}
+              x2={lineEndX}
+              y2={ly}
+              stroke={active ? featColor(f.type) : 'var(--border-strong)'}
+              strokeWidth={active ? 1.2 : 0.85}
+              opacity={active ? 0.95 : 0.75}
             />
             <text
               x={lx}
               y={ly}
               textAnchor={anchor}
               dominantBaseline="middle"
-              fontSize="10.5"
+              fontSize={fontSize}
               fontWeight={active ? '700' : '600'}
-              fill={active ? '#0f172a' : '#334155'}
+              fill={active ? 'var(--text-primary)' : 'var(--text-secondary)'}
             >
-              {(f.label || f.type).slice(0, 14)}
+              <title>{label} ({f.start}..{f.end})</title>
+              {shortLabel}
             </text>
           </g>
         );

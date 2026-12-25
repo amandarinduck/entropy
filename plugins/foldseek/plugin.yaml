@@ -1,0 +1,63 @@
+api_version: "1.0"
+id: "foldseek"
+name: "Foldseek (3D Structural Alignment & Search)"
+version: "9.427df8a"
+description: "Ultra-fast 3D protein structure alignment and homology search for PDB/mmCIF files."
+category: "structure_3d"
+license: "GPL-3.0-only"
+homepage: "https://github.com/steineggerlab/foldseek"
+
+runtime:
+  backend: "subprocess_conda"
+  env_group: "structure-3d"
+  env_file: "env.yml"
+  executable: "foldseek"
+  version_args: ["version"]
+
+inputs:
+  - name: "query"
+    label: "Query Structure (.pdb / .cif)"
+    artifact_types: ["structure_pdb", "structure_cif"]
+    extensions: [".pdb", ".cif", ".mmcif"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+  - name: "target"
+    label: "Target Structure (.pdb / .cif)"
+    artifact_types: ["structure_pdb", "structure_cif"]
+    extensions: [".pdb", ".cif", ".mmcif"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+
+params_schema:
+  type: "object"
+  properties:
+    threads:
+      type: "integer"
+      title: "CPU threads"
+      default: 4
+      minimum: 1
+
+command:
+  - "foldseek"
+  - "easy-search"
+  - "{inputs.query}"
+  - "{inputs.target}"
+  - "{out_dir}/foldseek_aln.tsv"
+  - "{out_dir}/tmp"
+  - "--threads"
+  - "{params.threads}"
+  - "--format-output"
+  - "query,target,fident,alnlen,rmsd,alntmscore,evalue,bits"
+
+outputs:
+  - name: "alignment_table"
+    artifact_type: "table_tsv"
+    glob: "foldseek_aln.tsv"
+    required: true
+    viewer_hint: "table"
+
+resources:
+  default_threads: 4
+  default_memory_gb: 8

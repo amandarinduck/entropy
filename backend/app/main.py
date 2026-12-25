@@ -23,6 +23,7 @@ from .parsers.sequences import (
     export_genbank,
     export_gff3,
     parse_sequence_file,
+    parse_structure_file,
 )
 from .parsers.tables import parse_deg_table, parse_msa_file, parse_table_file
 from .plugins.manager import PluginManager
@@ -298,6 +299,8 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return {"kind": "phylotree", "artifact": art, "data": {"newick": nwk}}
         if hint == "de_dashboard":
             return {"kind": "de_dashboard", "artifact": art, "data": parse_deg_table(p)}
+        if hint == "structure_3d":
+            return {"kind": "structure_3d", "artifact": art, "data": parse_structure_file(p)}
         if hint == "igv":
             idx = _find_companion_index(p)
             refs = [

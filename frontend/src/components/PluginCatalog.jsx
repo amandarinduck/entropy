@@ -5,6 +5,7 @@ import { api } from '../api.js';
 const CATEGORY_LABELS = {
   all: 'All Categories',
   sequence_analysis: 'Sequence Analysis',
+  structure_3d: '3D Structure & Alignment',
   annotation: 'Annotation',
   sanger: 'Sanger Traces',
   msa_phylo: 'MSA & Phylogenetics',

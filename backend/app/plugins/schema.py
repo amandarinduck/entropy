@@ -29,6 +29,7 @@ ViewerHint = Literal[
     "html_report",
     "table",
     "de_dashboard",
+    "structure_3d",
     "none",
 ]
 

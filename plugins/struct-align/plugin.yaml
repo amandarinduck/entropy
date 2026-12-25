@@ -1,0 +1,57 @@
+api_version: "1.0"
+id: "struct-align"
+name: "3D Structural Alignment (Kabsch Cα)"
+version: "1.0.0"
+description: "Built-in in-process 3D protein structural superposition (Kabsch optimal Cα alignment) computing RMSD, TM-score, and a superposed multi-chain PDB."
+category: "structure_3d"
+license: "GPL-3.0-or-later"
+homepage: "https://github.com/entropy-bio/entropy"
+
+runtime:
+  backend: "in_process"
+
+inputs:
+  - name: "target"
+    label: "Target / Reference Structure (.pdb)"
+    artifact_types: ["structure_pdb"]
+    extensions: [".pdb", ".ent"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+  - name: "mobile"
+    label: "Mobile Structure to Superpose (.pdb)"
+    artifact_types: ["structure_pdb"]
+    extensions: [".pdb", ".ent"]
+    seq_tech: ["any"]
+    cardinality: "single"
+    required: true
+
+params_schema:
+  type: "object"
+  properties:
+    target_chain:
+      type: "string"
+      title: "Target chain ID (blank = first chain)"
+      default: ""
+    mobile_chain:
+      type: "string"
+      title: "Mobile chain ID (blank = first chain)"
+      default: ""
+
+adapter: "adapter.py:StructAlignAdapter"
+
+outputs:
+  - name: "superposed_pdb"
+    artifact_type: "structure_pdb"
+    glob: "*.aligned.pdb"
+    required: true
+    viewer_hint: "structure_3d"
+  - name: "alignment_metrics"
+    artifact_type: "json_metrics"
+    glob: "*.structalign.json"
+    required: true
+    viewer_hint: "table"
+
+resources:
+  default_threads: 1
+  default_memory_gb: 1

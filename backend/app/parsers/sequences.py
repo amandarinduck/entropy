@@ -39,6 +39,10 @@ _FORMAT_BY_EXT: dict[str, tuple[str, str, str]] = {
     ".csv": ("table_csv", "table", "any"),
     ".tsv": ("table_tsv", "table", "any"),
     ".txt": ("text", "table", "any"),
+    ".pdb": ("structure_pdb", "structure_3d", "any"),
+    ".ent": ("structure_pdb", "structure_3d", "any"),
+    ".cif": ("structure_cif", "structure_3d", "any"),
+    ".mmcif": ("structure_cif", "structure_3d", "any"),
 }
 
 
@@ -301,3 +305,49 @@ def export_genbank(record: dict[str, Any]) -> str:
         lines.append(f"{i + 1:>9} {grouped}")
     lines.append("//")
     return "\n".join(lines) + "\n"
+
+
+def parse_structure_file(path: Path) -> dict[str, Any]:
+    """Parse PDB or mmCIF structure metadata and text payload for 3Dmol.js rendering."""
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lower = path.name.lower()
+    fmt = "cif" if lower.endswith((".cif", ".mmcif")) else "pdb"
+
+    title_parts: list[str] = []
+    chains: set[str] = set()
+    residues: set[tuple[str, str]] = set()
+    atom_count = 0
+
+    if fmt == "pdb":
+        for line in text.splitlines():
+            rec = line[:6].strip()
+            if rec == "TITLE":
+                title_parts.append(line[10:].strip())
+            elif rec in ("ATOM", "HETATM"):
+                atom_count += 1
+                ch = line[21:22].strip() or "A"
+                resseq = line[22:26].strip()
+                if rec == "ATOM":
+                    chains.add(ch)
+                    residues.add((ch, resseq))
+    else:
+        for line in text.splitlines():
+            s = line.strip()
+            if s.startswith("_struct.title"):
+                title_parts.append(s.split(None, 1)[-1].strip("'\" "))
+            elif s.startswith(("ATOM ", "HETATM ")):
+                atom_count += 1
+                parts = s.split()
+                if len(parts) > 8 and s.startswith("ATOM "):
+                    chains.add(parts[6])
+                    residues.add((parts[6], parts[8]))
+
+    return {
+        "format": fmt,
+        "title": " ".join(title_parts).strip() or path.stem,
+        "atom_count": atom_count,
+        "chains": sorted(chains),
+        "residue_count": len(residues),
+        "content": text,
+    }
+

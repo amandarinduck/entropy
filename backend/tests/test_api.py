@@ -203,3 +203,41 @@ def test_text_artifact_and_igv_view(client_and_token):
     assert igv_view["data"]["format"] == "bam"
     assert igv_view["data"]["data_url"].endswith(f"/artifacts/{bam_id}/data")
 
+
+def test_structure_3d_and_kabsch_alignment(client_and_token):
+    client, headers, _ = client_and_token
+    pid = client.get("/api/v1/projects", headers=headers).json()[0]["id"]
+    arts = client.get(f"/api/v1/projects/{pid}/tree", headers=headers).json()["artifacts"]
+    pdb_a = next(a for a in arts if a["name"] == "demo_helix_A.pdb")
+    pdb_b = next(a for a in arts if a["name"] == "demo_helix_B.pdb")
+
+    v_a = client.get(f"/api/v1/projects/{pid}/artifacts/{pdb_a['id']}/view", headers=headers).json()
+    assert v_a["kind"] == "structure_3d"
+    assert v_a["data"]["residue_count"] == 20
+    assert v_a["data"]["atom_count"] == 80
+
+    # Run built-in Kabsch 3D structural superposition
+    resp = client.post(
+        f"/api/v1/projects/{pid}/jobs",
+        headers=headers,
+        json={"plugin_id": "struct-align", "inputs": {"target": [pdb_a["id"]], "mobile": [pdb_b["id"]]}, "params": {}},
+    )
+    assert resp.status_code == 200
+    jid = resp.json()["id"]
+    for _ in range(40):
+        job = client.get(f"/api/v1/jobs/{jid}", headers=headers).json()
+        if job["status"] in ("succeeded", "failed"):
+            break
+        time.sleep(0.1)
+    assert job["status"] == "succeeded", job.get("error_message")
+    assert job["metrics"]["aligned_ca_pairs"] == 20
+    assert job["metrics"]["rmsd_angstrom"] < 0.5
+    assert job["metrics"]["tm_score"] > 0.80
+
+    # Confirm superposed PDB has both Chain A and Chain B
+    aligned_out = next(o for o in job["outputs"] if o["output_name"] == "superposed_pdb")
+    v_aln = client.get(f"/api/v1/projects/{pid}/artifacts/{aligned_out['id']}/view", headers=headers).json()
+    assert v_aln["kind"] == "structure_3d"
+    assert v_aln["data"]["chains"] == ["A", "B"]
+
+

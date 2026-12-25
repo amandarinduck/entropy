@@ -221,6 +221,82 @@ async def search_public_db(source: str, query: str, limit: int = 15) -> list[dic
                 )
             return hits
 
+        if source == "rcsb_pdb":
+            # Support direct 4-char PDB ID or full-text search via RCSB Search API v2
+            pdb_ids: list[str] = []
+            if re.match(r"^[0-9][A-Za-z0-9]{3}$", q):
+                pdb_ids = [q.upper()]
+            else:
+                payload = {
+                    "query": {
+                        "type": "terminal",
+                        "service": "full_text",
+                        "parameters": {"value": q},
+                    },
+                    "return_type": "entry",
+                    "request_options": {"paginate": {"start": 0, "rows": limit}},
+                }
+                sr = await client.post("https://search.rcsb.org/rcsbsearch/v2/query", json=payload)
+                if sr.status_code == 204 or not sr.text.strip():
+                    return []
+                sr.raise_for_status()
+                pdb_ids = [item["identifier"] for item in sr.json().get("result_set", [])[:limit]]
+
+            hits = []
+            for pid in pdb_ids:
+                title = pid
+                extra = "3D Structure"
+                try:
+                    er = await client.get(f"https://data.rcsb.org/rest/v1/core/entry/{pid}")
+                    if er.status_code == 200:
+                        ed = er.json()
+                        title = (ed.get("struct") or {}).get("title") or pid
+                        method = ((ed.get("exptl") or [{}])[0]).get("method", "")
+                        res_list = (ed.get("rcsb_entry_info") or {}).get("resolution_combined") or []
+                        res_str = f"{res_list[0]:.2f} Å" if res_list else ""
+                        extra = " · ".join(x for x in (method, res_str) if x) or "3D Structure"
+                except Exception:
+                    pass
+                hits.append(
+                    {
+                        "source": "rcsb_pdb",
+                        "id": pid,
+                        "accession": pid,
+                        "title": title,
+                        "organism": "",
+                        "extra": extra,
+                        "fetchable": True,
+                        "formats": ["pdb", "cif"],
+                        "url": f"https://www.rcsb.org/structure/{pid}",
+                    }
+                )
+            return hits
+
+        if source == "alphafold":
+            acc = _validate_accession(q.upper())
+            r = await client.get(f"https://alphafold.ebi.ac.uk/api/prediction/{acc}")
+            if r.status_code == 404:
+                return []
+            r.raise_for_status()
+            entries = r.json() if isinstance(r.json(), list) else [r.json()]
+            hits = []
+            for item in entries[:limit]:
+                uid = item.get("uniprotAccession") or acc
+                hits.append(
+                    {
+                        "source": "alphafold",
+                        "id": uid,
+                        "accession": uid,
+                        "title": item.get("uniprotDescription") or item.get("entryId") or uid,
+                        "organism": item.get("organismScientificName") or "",
+                        "extra": f"AlphaFold v{item.get('latestVersion', '?')} · pLDDT {item.get('globalMetricValue', '?')}",
+                        "fetchable": True,
+                        "formats": ["pdb", "cif"],
+                        "url": f"https://alphafold.ebi.ac.uk/entry/{uid}",
+                    }
+                )
+            return hits
+
     raise ValueError(f"Unsupported public data source: '{source}'")
 
 
@@ -297,5 +373,28 @@ async def fetch_public_record(
             )
             r.raise_for_status()
             return (f"{acc}.ena.json", r.content, "json_metrics", "table", f"https://www.ebi.ac.uk/ena/browser/view/{acc}")
+
+        if source == "rcsb_pdb":
+            pid = acc.upper()
+            ext = ".cif" if fmt == "cif" else ".pdb"
+            art_type = "structure_cif" if fmt == "cif" else "structure_pdb"
+            r = await client.get(f"https://files.rcsb.org/download/{pid}{ext}")
+            r.raise_for_status()
+            return (f"{pid}{ext}", r.content, art_type, "structure_3d", f"https://www.rcsb.org/structure/{pid}")
+
+        if source == "alphafold":
+            uid = acc.upper()
+            meta_r = await client.get(f"https://alphafold.ebi.ac.uk/api/prediction/{uid}")
+            meta_r.raise_for_status()
+            entries = meta_r.json()
+            entry = entries[0] if isinstance(entries, list) and entries else entries
+            url = entry.get("cifUrl") if fmt == "cif" else entry.get("pdbUrl")
+            if not url:
+                raise ValueError(f"AlphaFold DB did not provide a {fmt} download URL for '{uid}'")
+            ext = ".cif" if fmt == "cif" else ".pdb"
+            art_type = "structure_cif" if fmt == "cif" else "structure_pdb"
+            r = await client.get(url)
+            r.raise_for_status()
+            return (f"AF-{uid}{ext}", r.content, art_type, "structure_3d", f"https://alphafold.ebi.ac.uk/entry/{uid}")
 
     raise ValueError(f"Unsupported public data source: '{source}'")
