@@ -17,8 +17,8 @@ export default function HtmlReportViewer({ artifact, data }) {
   const downloadUrl = data?.download_url || `${data?.url}?download=1`;
 
   return (
-    <div className="wb-card" style={{ padding: 0, overflow: 'hidden' }}>
-      <div className="panel-head" style={{ background: 'var(--bg-subtle)' }}>
+    <div className="wb-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '100%', minHeight: 420 }}>
+      <div className="panel-head" style={{ background: 'var(--bg-subtle)', flexShrink: 0 }}>
         <div className="inline-row">
           <strong style={{ fontSize: 13 }}>{artifact.name}</strong>
           <span className="badge badge-teal"><Shield size={10} /> Sandboxed Report</span>
@@ -38,7 +38,7 @@ export default function HtmlReportViewer({ artifact, data }) {
         src={srcDoc === null ? data.url : undefined}
         srcDoc={srcDoc !== null ? srcDoc : undefined}
         sandbox="allow-scripts"
-        style={{ width: '100%', height: 'calc(100vh - 280px)', minHeight: 520, border: 'none', display: 'block', background: '#fff' }}
+        style={{ width: '100%', flex: 1, minHeight: 380, border: 'none', display: 'block', background: '#fff' }}
       />
     </div>
   );

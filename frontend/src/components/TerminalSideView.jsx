@@ -26,6 +26,7 @@ export default function TerminalSideView({
   onClearLive,
   onCancelJob,
   onClose,
+  tiled = false,
 }) {
   const [scope, setScope] = useState('selected'); // selected | all
   const [wrap, setWrap] = useState(true);
@@ -153,7 +154,7 @@ export default function TerminalSideView({
   }, [scope, activeJob, liveEvents, savedLog]);
 
   return (
-    <aside className="wb-terminal" aria-label="Plugin command terminal">
+    <aside className={`wb-terminal ${tiled ? 'wb-terminal-tiled' : ''}`} aria-label="Plugin command terminal">
       <div className="term-head">
         <div className="inline-row" style={{ gap: 6 }}>
           <Terminal size={14} color="#2dd4bf" />
@@ -181,13 +182,15 @@ export default function TerminalSideView({
           >
             <Trash2 size={13} />
           </button>
-          <button
-            className="term-icon-btn"
-            title="Close terminal"
-            onClick={onClose}
-          >
-            <X size={14} />
-          </button>
+          {!tiled && onClose && (
+            <button
+              className="term-icon-btn"
+              title="Close terminal"
+              onClick={onClose}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
       </div>
 

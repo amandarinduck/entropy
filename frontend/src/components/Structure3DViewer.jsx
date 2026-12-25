@@ -74,6 +74,23 @@ export default function Structure3DViewer({ artifact, data, theme, onRunPlugin }
   }, [artifact.id, data.content, data.format]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    const el = hostRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(() => {
+      if (viewerRef.current) {
+        try {
+          viewerRef.current.resize();
+          viewerRef.current.render();
+        } catch {
+          /* ignore */
+        }
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
     if (!viewerRef.current) return;
     viewerRef.current.setBackgroundColor(theme === 'dark' ? '#0d1520' : '#f8fafc');
     applyStyle(viewerRef.current, styleMode, colorMode, showSurface);
