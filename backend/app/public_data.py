@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -113,17 +114,29 @@ async def search_public_db(source: str, query: str, limit: int = 15) -> list[dic
             return hits
 
         if source == "ncbi_genomes":
-            r = await client.get(
-                f"{NCBI_DATASETS}/genome/taxon/{httpx.URL(q).raw_path.decode() if '/' in q else q}/dataset_report",
-                params={"page_size": limit},
-            )
-            if r.status_code != 200:
-                # Fallback to accession lookup
+            reports: list[dict[str, Any]] = []
+            if re.match(r"^(GCF|GCA)_[0-9]+(\.[0-9]+)?$", q, re.IGNORECASE):
                 r = await client.get(
-                    f"{NCBI_DATASETS}/genome/accession/{_validate_accession(q)}/dataset_report"
+                    f"{NCBI_DATASETS}/genome/accession/{_validate_accession(q.upper())}/dataset_report"
                 )
-            r.raise_for_status()
-            reports = r.json().get("reports", [])
+                r.raise_for_status()
+                reports = r.json().get("reports", [])
+            else:
+                encoded_taxon = quote(q, safe="")
+                r = await client.get(
+                    f"{NCBI_DATASETS}/genome/taxon/{encoded_taxon}/dataset_report",
+                    params={"page_size": limit},
+                )
+                if r.status_code == 200:
+                    reports = r.json().get("reports", [])
+                if not reports and _SAFE_ACCESSION.match(q):
+                    r2 = await client.get(
+                        f"{NCBI_DATASETS}/genome/accession/{_validate_accession(q.upper())}/dataset_report"
+                    )
+                    if r2.status_code == 200:
+                        reports = r2.json().get("reports", [])
+                elif r.status_code != 200 and not reports:
+                    r.raise_for_status()
             hits = []
             for rep in reports[:limit]:
                 acc = rep.get("accession", "")
