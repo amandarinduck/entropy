@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Entropy PyDESeq2 differential expression runner script."""
 
+import re
 import sys
 from pathlib import Path
 
@@ -8,16 +9,29 @@ import pandas as pd
 from pydeseq2.dds import DeseqDataSet
 from pydeseq2.ds import DeseqStats
 
+_IDENT_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,63}$")
+
+
+def _safe_ident(val: str, label: str) -> str:
+    if not _IDENT_RE.match(val):
+        raise SystemExit(f"Invalid identifier for {label}: {val!r}")
+    return val
+
 
 def main() -> None:
     if len(sys.argv) < 7:
         raise SystemExit("Usage: run_pydeseq2.py counts.tsv metadata.tsv condition_col ref_level test_level out_dir")
     counts_path, meta_path, cond_col, ref_level, test_level, out_dir = sys.argv[1:7]
+    cond_col = _safe_ident(cond_col, "condition_col")
+    ref_level = _safe_ident(ref_level, "ref_level")
+    test_level = _safe_ident(test_level, "test_level")
 
     sep_c = "," if counts_path.lower().endswith(".csv") else "\t"
     sep_m = "," if meta_path.lower().endswith(".csv") else "\t"
     counts = pd.read_csv(counts_path, sep=sep_c, index_col=0)
     meta = pd.read_csv(meta_path, sep=sep_m, index_col=0)
+    if cond_col not in meta.columns:
+        raise SystemExit(f"Condition column not found in metadata: {cond_col}")
 
     common = [c for c in counts.columns if c in meta.index]
     counts_t = counts[common].round().astype(int).T

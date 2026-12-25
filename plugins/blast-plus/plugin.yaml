@@ -12,6 +12,7 @@ runtime:
   env_group: "blast-plus"
   env_file: "env.yml"
   executable: "blastn"
+  allowed_executables: ["blastn", "blastp"]
   version_args: ["-version"]
 
 inputs:

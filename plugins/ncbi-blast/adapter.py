@@ -28,7 +28,12 @@ _STATUS_RE = re.compile(r"Status=([A-Z]+)")
 
 
 def parse_blast_xml(xml_text: str) -> list[dict[str, Any]]:
-    """Parse NCBI BLAST XML (BlastOutput) into normalized hit rows."""
+    """Parse NCBI BLAST XML (BlastOutput) safely into normalized hit rows."""
+    if len(xml_text) > 20 * 1024 * 1024:
+        raise ValueError("BLAST XML response exceeds 20 MiB safety limit")
+    head = xml_text[:4096].upper()
+    if "<!ENTITY" in head:
+        raise ValueError("Rejected XML containing entity declarations")
     root = ET.fromstring(xml_text)
     query_len = int(root.findtext(".//BlastOutput_query-len") or 1)
     hits_out: list[dict[str, Any]] = []

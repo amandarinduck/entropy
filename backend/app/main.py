@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import mimetypes
 import os
 import shutil
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
@@ -15,7 +17,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import __version__
-from .config import AppConfig, detect_host_backends, is_path_within
+from .config import (
+    AppConfig,
+    detect_host_backends,
+    is_path_within,
+    is_sensitive_host_path,
+    sanitize_filename,
+)
 from .db import Database
 from .parsers.sanger import parse_ab1
 from .parsers.sequences import (
@@ -95,31 +103,79 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     app.state.pm = pm
     app.state.runner = runner
 
-    @app.middleware("http")
-    async def session_auth_middleware(request: Request, call_next: Any) -> Any:
+    _ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}
+
+    def _host_hostname(host_header: str) -> str:
+        h = host_header.strip().lower()
+        if not h:
+            return ""
+        if h.startswith("["):
+            end = h.find("]")
+            return h[1:end] if end != -1 else h
+        return h.split(":", 1)[0]
+
+    def _is_authenticated(request: Request) -> bool:
+        if not cfg.require_auth:
+            return True
         path = request.url.path
+        candidate = request.headers.get("X-Entropy-Token") or request.cookies.get("entropy_token")
+        # Restrict query-string token strictly to SSE streams (EventSource cannot set custom headers)
+        if not candidate and path.startswith("/api/v1/jobs/") and path.endswith("/events"):
+            candidate = request.query_params.get("token")
+        if not candidate:
+            return False
+        return hmac.compare_digest(candidate, cfg.session_token)
+
+    @app.middleware("http")
+    async def security_and_auth_middleware(request: Request, call_next: Any) -> Any:
+        # 1. Anti-DNS-rebinding: reject non-loopback Host headers
+        host_hdr = request.headers.get("host", "")
+        if host_hdr and _host_hostname(host_hdr) not in _ALLOWED_HOSTS:
+            return JSONResponse(status_code=403, content={"detail": "Rejected non-loopback Host header"})
+
+        path = request.url.path
+        method = request.method.upper()
+
+        # 2. CSRF / Fetch-Metadata guard on state-changing API requests
+        if path.startswith("/api/") and method not in ("GET", "HEAD", "OPTIONS"):
+            sec_site = request.headers.get("sec-fetch-site", "").lower()
+            if sec_site == "cross-site":
+                return JSONResponse(status_code=403, content={"detail": "Rejected cross-site API request"})
+            origin = request.headers.get("origin", "")
+            if origin:
+                orig_host = (urlparse(origin).hostname or "").lower()
+                if orig_host not in _ALLOWED_HOSTS:
+                    return JSONResponse(status_code=403, content={"detail": "Rejected untrusted Origin header"})
+
+        # 3. Constant-time session authentication
         if cfg.require_auth and path.startswith("/api/") and path != "/api/v1/health":
-            token = (
-                request.headers.get("X-Entropy-Token")
-                or request.cookies.get("entropy_token")
-                or request.query_params.get("token")
-            )
-            if token != cfg.session_token:
+            if not _is_authenticated(request):
                 return JSONResponse(status_code=401, content={"detail": "Invalid or missing session token"})
-        return await call_next(request)
+
+        response = await call_next(request)
+
+        # 4. Baseline security headers on every response
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if "sandbox" not in response.headers.get("Content-Security-Policy", ""):
+            response.headers.setdefault("X-Frame-Options", "DENY")
+        return response
 
     # ── System & Health ───────────────────────────────────────────────────
     @app.get("/api/v1/health")
-    def health() -> dict[str, Any]:
-        return {
+    def health(request: Request) -> dict[str, Any]:
+        base: dict[str, Any] = {
             "status": "ok",
             "version": __version__,
             "auth_required": cfg.require_auth,
             "foss_strict": not cfg.allow_non_foss,
             "plugin_count": len(pm.list_plugins()),
-            "backends": detect_host_backends(),
-            "data_dir": str(cfg.data_dir),
         }
+        # Only expose host paths & backend details to authenticated callers
+        if _is_authenticated(request):
+            base["backends"] = detect_host_backends()
+            base["data_dir"] = str(cfg.data_dir)
+        return base
 
     # ── Projects & Folders ────────────────────────────────────────────────
     @app.get("/api/v1/projects")
@@ -159,16 +215,32 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         if not db.get_project(pid):
             raise HTTPException(404, "Project not found")
-        safe_name = Path(file.filename or "upload.bin").name
-        art_dir = cfg.projects_dir / pid / "artifacts"
+        safe_name = sanitize_filename(file.filename or "upload.bin", fallback="upload.bin")
+        art_dir = (cfg.projects_dir / pid / "artifacts").resolve()
         art_dir.mkdir(parents=True, exist_ok=True)
         dest = art_dir / safe_name
         counter = 1
         while dest.exists():
             dest = art_dir / f"{dest.stem}_{counter}{dest.suffix}"
             counter += 1
-        with dest.open("wb") as fh:
-            shutil.copyfileobj(file.file, fh)
+        if not is_path_within(dest, [art_dir]):
+            raise HTTPException(400, "Invalid destination filename")
+
+        written = 0
+        try:
+            with dest.open("wb") as fh:
+                while True:
+                    chunk = file.file.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    if written > cfg.max_upload_bytes:
+                        raise HTTPException(413, f"Upload exceeds maximum size ({cfg.max_upload_bytes // (1024 * 1024)} MiB)")
+                    fh.write(chunk)
+        except Exception:
+            dest.unlink(missing_ok=True)
+            raise
+
         art_type, hint, default_tech = detect_artifact_format(dest.name)
         return db.create_artifact(
             project_id=pid,
@@ -185,14 +257,21 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def link_artifact(pid: str, body: LinkArtifactRequest) -> dict[str, Any]:
         if not db.get_project(pid):
             raise HTTPException(404, "Project not found")
+        if not cfg.link_allowed_roots:
+            raise HTTPException(
+                403,
+                "Linking external host files is disabled by default. Set ENTROPY_LINK_ROOTS=/path/to/data to allowlist directories.",
+            )
         p = Path(body.file_path).expanduser().resolve()
+        if is_sensitive_host_path(p) or not is_path_within(p, cfg.link_allowed_roots):
+            raise HTTPException(403, "Path is outside ENTROPY_LINK_ROOTS allowlist or targets a protected directory")
         if not p.exists() or not p.is_file():
-            raise HTTPException(404, f"File not found: {p}")
+            raise HTTPException(404, f"File not found: {p.name}")
         art_type, hint, default_tech = detect_artifact_format(p.name)
         return db.create_artifact(
             project_id=pid,
             folder_id=body.folder_id,
-            name=body.name or p.name,
+            name=sanitize_filename(body.name or p.name, fallback=p.name),
             artifact_type=art_type,
             seq_tech=body.seq_tech or default_tech,
             file_path=p,
@@ -206,10 +285,14 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         if not art or art["project_id"] != pid:
             raise HTTPException(404, "Artifact not found")
         p = Path(art["file_path"]).resolve()
-        if not p.exists():
+        if not p.exists() or not p.is_file():
             raise HTTPException(404, "Underlying file missing on disk")
-        if art["storage_mode"] == "managed" and not is_path_within(p, [cfg.projects_dir]):
-            raise HTTPException(403, "Path containment violation")
+        if art["storage_mode"] == "managed":
+            if not is_path_within(p, [cfg.projects_dir]):
+                raise HTTPException(403, "Path containment violation")
+        else:
+            if is_sensitive_host_path(p) or (cfg.link_allowed_roots and not is_path_within(p, cfg.link_allowed_roots)):
+                raise HTTPException(403, "Linked artifact violates path boundary")
         return art, p
 
     @app.delete("/api/v1/projects/{pid}/artifacts/{aid}")
@@ -224,15 +307,20 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
     def create_text_artifact(pid: str, body: TextArtifactCreate) -> dict[str, Any]:
         if not db.get_project(pid):
             raise HTTPException(404, "Project not found")
-        safe_name = Path(body.name.strip() or "table.tsv").name
-        art_dir = cfg.projects_dir / pid / "artifacts"
+        raw_bytes = body.content.encode("utf-8")
+        if len(raw_bytes) > cfg.max_text_artifact_bytes:
+            raise HTTPException(413, "Text artifact exceeds size limit")
+        safe_name = sanitize_filename(body.name, fallback="table.tsv")
+        art_dir = (cfg.projects_dir / pid / "artifacts").resolve()
         art_dir.mkdir(parents=True, exist_ok=True)
         dest = art_dir / safe_name
         counter = 1
         while dest.exists():
             dest = art_dir / f"{dest.stem}_{counter}{dest.suffix}"
             counter += 1
-        dest.write_text(body.content, encoding="utf-8")
+        if not is_path_within(dest, [art_dir]):
+            raise HTTPException(400, "Invalid artifact filename")
+        dest.write_bytes(raw_bytes)
         folder_id = None
         if body.folder_name:
             existing = [f for f in db.list_folders(pid) if f["name"] == body.folder_name]
@@ -251,13 +339,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         )
 
     def _find_companion_index(p: Path) -> Path | None:
+        parent = p.parent.resolve()
         for suffix in (".bai", ".crai", ".tbi", ".csi", ".fai"):
-            cand = Path(f"{p}{suffix}")
-            if cand.exists() and cand.is_file():
-                return cand
-            alt = p.with_suffix(suffix)
-            if alt.exists() and alt.is_file():
-                return alt
+            for cand in (Path(f"{p}{suffix}"), p.with_suffix(suffix)):
+                if cand.exists() and not cand.is_symlink() and cand.is_file() and is_path_within(cand, [parent]):
+                    return cand.resolve()
         return None
 
     @app.get("/api/v1/projects/{pid}/artifacts/{aid}/data")
@@ -266,8 +352,11 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         media_type, _ = mimetypes.guess_type(p.name)
         headers: dict[str, str] = {"Accept-Ranges": "bytes"}
         if art["artifact_type"] == "html_report":
-            # Prevent inline report HTML from accessing parent session cookies/DOM
-            headers["Content-Security-Policy"] = "sandbox allow-scripts"
+            # Prevent inline report HTML from accessing parent session cookies/DOM or exfiltrating over network
+            headers["Content-Security-Policy"] = (
+                "sandbox allow-scripts; default-src 'none'; connect-src 'none'; "
+                "img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+            )
         return FileResponse(p, media_type=media_type or "application/octet-stream", filename=art["name"], headers=headers)
 
     @app.get("/api/v1/projects/{pid}/artifacts/{aid}/index")
@@ -526,9 +615,10 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         def serve_spa(full_path: str) -> Any:
             if full_path.startswith("api/"):
                 raise HTTPException(404, "API route not found")
-            candidate = cfg.frontend_dist_dir / full_path
-            if full_path and candidate.exists() and candidate.is_file():
-                return FileResponse(candidate)
+            if full_path:
+                candidate = (cfg.frontend_dist_dir / full_path).resolve()
+                if is_path_within(candidate, [cfg.frontend_dist_dir]) and candidate.exists() and candidate.is_file():
+                    return FileResponse(candidate)
             index_html = cfg.frontend_dist_dir / "index.html"
             if index_html.exists():
                 resp = HTMLResponse(index_html.read_text(encoding="utf-8"))

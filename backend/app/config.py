@@ -1,10 +1,12 @@
-"""Runtime configuration, XDG directory layout, and host backend discovery."""
+"""Runtime configuration, XDG directory layout, security policy, and host backend discovery."""
 
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
+import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -44,6 +46,28 @@ FOSS_SPDX_ALLOWLIST: frozenset[str] = frozenset(
     }
 )
 
+_SENSITIVE_SYSTEM_DIRS: tuple[Path, ...] = (
+    Path("/etc"),
+    Path("/proc"),
+    Path("/sys"),
+    Path("/dev"),
+    Path("/boot"),
+    Path("/root"),
+)
+
+_SENSITIVE_HOME_SUBDIRS: tuple[str, ...] = (
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".kube",
+    ".docker",
+    ".config/gcloud",
+    ".config/gh",
+    ".netrc",
+)
+
+_UNSAFE_FILENAME_RE = re.compile(r"[\x00-\x1f\x7f/\\]")
+
 
 def _xdg_dir(env_var: str, default_rel: str) -> Path:
     base = os.environ.get(env_var)
@@ -52,9 +76,16 @@ def _xdg_dir(env_var: str, default_rel: str) -> Path:
     return (Path.home() / default_rel / APP_NAME).resolve()
 
 
+def _parse_link_roots() -> list[Path]:
+    raw = os.environ.get("ENTROPY_LINK_ROOTS", "").strip()
+    if not raw:
+        return []
+    return [Path(p).expanduser().resolve() for p in raw.split(":") if p.strip()]
+
+
 @dataclass
 class AppConfig:
-    """Resolved runtime configuration for the Entropy daemon."""
+    """Resolved runtime configuration and security policy for the Entropy daemon."""
 
     app_root: Path = field(default_factory=lambda: Path(__file__).resolve().parents[2])
     config_dir: Path = field(default_factory=lambda: _xdg_dir("XDG_CONFIG_HOME", ".config"))
@@ -71,8 +102,18 @@ class AppConfig:
     allow_non_foss: bool = field(
         default_factory=lambda: os.environ.get("ENTROPY_ALLOW_NON_FOSS", "0") == "1"
     )
+    allow_untrusted_adapters: bool = field(
+        default_factory=lambda: os.environ.get("ENTROPY_ALLOW_UNTRUSTED_ADAPTERS", "0") == "1"
+    )
+    allow_root_docker: bool = field(
+        default_factory=lambda: os.environ.get("ENTROPY_ALLOW_ROOT_DOCKER", "0") == "1"
+    )
+    link_allowed_roots: list[Path] = field(default_factory=_parse_link_roots)
     max_concurrent_jobs: int = 2
     max_threads: int = field(default_factory=lambda: max(1, os.cpu_count() or 2))
+    job_timeout_seconds: int = 3600
+    max_upload_bytes: int = 512 * 1024 * 1024  # 512 MiB
+    max_text_artifact_bytes: int = 25 * 1024 * 1024  # 25 MiB
 
     def __post_init__(self) -> None:
         env_data = os.environ.get("ENTROPY_DATA_DIR")
@@ -132,11 +173,30 @@ def preferred_conda_binary() -> str | None:
     return None
 
 
-def preferred_container_binary() -> str | None:
-    """Return the preferred rootless container runtime on PATH."""
-    for cmd in ("apptainer", "singularity", "podman", "docker"):
+def is_docker_rootless() -> bool:
+    """Best-effort check whether Docker daemon is running in rootless mode."""
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        return False
+    try:
+        proc = subprocess.run(
+            [docker_bin, "info", "--format", "{{.SecurityOptions}}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        return proc.returncode == 0 and "rootless" in proc.stdout.lower()
+    except Exception:
+        return False
+
+
+def preferred_container_binary(*, allow_root_docker: bool = False) -> str | None:
+    """Return the preferred rootless container runtime on PATH (Apptainer > Singularity > Podman > Docker)."""
+    for cmd in ("apptainer", "singularity", "podman"):
         if shutil.which(cmd):
             return cmd
+    if shutil.which("docker") and (allow_root_docker or is_docker_rootless()):
+        return "docker"
     return None
 
 
@@ -154,3 +214,24 @@ def is_path_within(candidate: Path, allowed_roots: list[Path]) -> bool:
         except ValueError:
             continue
     return False
+
+
+def is_sensitive_host_path(candidate: Path) -> bool:
+    """Block linking or reading known sensitive OS or credential paths."""
+    try:
+        resolved = candidate.resolve(strict=False)
+    except OSError:
+        return True
+    home = Path.home().resolve()
+    blocked = list(_SENSITIVE_SYSTEM_DIRS) + [home / rel for rel in _SENSITIVE_HOME_SUBDIRS]
+    return is_path_within(resolved, blocked)
+
+
+def sanitize_filename(raw_name: str, fallback: str = "upload.bin") -> str:
+    """Strip directory components, hidden dot-prefixes, leading dashes, and control chars."""
+    name = Path(raw_name or "").name.strip()
+    name = _UNSAFE_FILENAME_RE.sub("_", name)
+    name = name.lstrip(".-")
+    if not name or name in (".", ".."):
+        return fallback
+    return name[:180]

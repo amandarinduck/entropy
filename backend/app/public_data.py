@@ -402,12 +402,18 @@ async def fetch_public_record(
             entries = meta_r.json()
             entry = entries[0] if isinstance(entries, list) and entries else entries
             url = entry.get("cifUrl") if fmt == "cif" else entry.get("pdbUrl")
-            if not url:
+            if not url or not isinstance(url, str):
                 raise ValueError(f"AlphaFold DB did not provide a {fmt} download URL for '{uid}'")
+            parsed = httpx.URL(url)
+            allowed_af_hosts = {"alphafold.ebi.ac.uk", "storage.googleapis.com"}
+            if parsed.scheme != "https" or (parsed.host or "").lower() not in allowed_af_hosts:
+                raise ValueError(f"Rejected untrusted AlphaFold download URL host: '{parsed.host}'")
             ext = ".cif" if fmt == "cif" else ".pdb"
             art_type = "structure_cif" if fmt == "cif" else "structure_pdb"
-            r = await client.get(url)
+            r = await client.get(url, follow_redirects=False)
             r.raise_for_status()
+            if len(r.content) > 50 * 1024 * 1024:
+                raise ValueError("Downloaded structure exceeds 50 MiB safety limit")
             return (f"AF-{uid}{ext}", r.content, art_type, "structure_3d", f"https://alphafold.ebi.ac.uk/entry/{uid}")
 
     raise ValueError(f"Unsupported public data source: '{source}'")

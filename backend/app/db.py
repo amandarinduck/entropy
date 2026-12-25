@@ -368,6 +368,21 @@ class Database:
                 )
         return self.get_job(jid)  # type: ignore[return-value]
 
+    _UPDATABLE_JOB_COLUMNS: frozenset[str] = frozenset(
+        {
+            "status",
+            "resolved_params",
+            "argv",
+            "env_snapshot",
+            "metrics",
+            "error_message",
+            "stdout_path",
+            "stderr_path",
+            "started_at",
+            "finished_at",
+        }
+    )
+
     def update_job(self, job_id: str, **fields: Any) -> None:
         if not fields:
             return
@@ -379,6 +394,8 @@ class Database:
         cols: list[str] = []
         vals: list[Any] = []
         for k, v in fields.items():
+            if k not in self._UPDATABLE_JOB_COLUMNS:
+                raise ValueError(f"Disallowed job column update: '{k}'")
             if k in mapping:
                 col, fn = mapping[k]
                 cols.append(f"{col} = ?")

@@ -40,14 +40,17 @@ params_schema:
       type: string
       title: Condition column
       default: condition
+      pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,63}$'
     ref_level:
       type: string
       title: Reference/control level
       default: control
+      pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,63}$'
     test_level:
       type: string
       title: Treatment/test level
       default: treated
+      pattern: '^[A-Za-z][A-Za-z0-9_.-]{0,63}$'
 command:
 - python3
 - '{plugin_dir}/run_pydeseq2.py'
