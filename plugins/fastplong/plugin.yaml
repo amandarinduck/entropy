@@ -1,0 +1,86 @@
+api_version: '1.0'
+id: fastplong
+name: fastplong (Long-Read QC & Trimming)
+version: 0.7.1
+description: Fast adapter trimming, length/quality filtering, and HTML QC reporting
+  for ONT and PacBio reads.
+category: qc_trimming
+license: MIT
+homepage: https://github.com/OpenGene/fastplong
+runtime:
+  backend: subprocess_conda
+  env_group: qc-long
+  env_file: env.yml
+  executable: fastplong
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Long Reads (FASTQ)
+  artifact_types:
+  - fastq
+  extensions:
+  - .fastq
+  - .fq
+  - .fastq.gz
+  - .fq.gz
+  seq_tech:
+  - ont
+  - pacbio_hifi
+  - pacbio_clr
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    min_length:
+      type: integer
+      title: Minimum read length (bp)
+      default: 500
+      minimum: 1
+    mean_qual:
+      type: integer
+      title: Min mean Q-score (0 = off)
+      default: 0
+      minimum: 0
+      maximum: 40
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- fastplong
+- -i
+- '{inputs.reads}'
+- -o
+- '{out_dir}/{inputs.reads.stem}.trimmed.fastq.gz'
+- -h
+- '{out_dir}/{inputs.reads.stem}.fastplong.html'
+- -j
+- '{out_dir}/{inputs.reads.stem}.fastplong.json'
+- -l
+- '{params.min_length}'
+- -m
+- '{params.mean_qual}'
+- -w
+- '{params.threads}'
+outputs:
+- name: trimmed_reads
+  artifact_type: fastq
+  glob: '*.trimmed.fastq.gz'
+  required: true
+  viewer_hint: none
+- name: qc_html
+  artifact_type: html_report
+  glob: '*.fastplong.html'
+  required: true
+  viewer_hint: html_report
+- name: qc_json
+  artifact_type: json_metrics
+  glob: '*.fastplong.json'
+  required: false
+  viewer_hint: table
+resources:
+  default_threads: 4
+  default_memory_gb: 4

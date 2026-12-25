@@ -1,0 +1,73 @@
+api_version: '1.0'
+id: minimap2
+name: minimap2 (Long-Read / Spliced Mapper)
+version: '2.28'
+description: Versatile aligner for ONT, PacBio HiFi, RNA-seq spliced reads, and assembly-to-reference
+  mapping.
+category: ngs_mapping_assembly
+license: MIT
+homepage: https://github.com/lh3/minimap2
+runtime:
+  backend: subprocess_conda
+  env_group: ngs-core
+  env_file: env.yml
+  executable: minimap2
+  version_args:
+  - --version
+inputs:
+- name: reference
+  label: Reference Genome (FASTA)
+  artifact_types:
+  - fasta
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+- name: reads
+  label: Reads (FASTQ)
+  artifact_types:
+  - fastq
+  seq_tech:
+  - ont
+  - pacbio_hifi
+  - pacbio_clr
+  - illumina
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    preset:
+      type: string
+      title: Alignment preset
+      enum:
+      - map-ont
+      - map-hifi
+      - map-pb
+      - sr
+      - splice
+      default: map-ont
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- minimap2
+- -ax
+- '{params.preset}'
+- -t
+- '{params.threads}'
+- -o
+- '{out_dir}/{inputs.reads.stem}.sam'
+- '{inputs.reference}'
+- '{inputs.reads}'
+outputs:
+- name: alignment
+  artifact_type: bam
+  glob: '*.sam'
+  required: true
+  viewer_hint: igv
+resources:
+  default_threads: 4
+  default_memory_gb: 8

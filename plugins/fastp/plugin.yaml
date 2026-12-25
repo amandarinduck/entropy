@@ -1,0 +1,84 @@
+api_version: '1.0'
+id: fastp
+name: fastp (Short-Read QC & Trimming)
+version: 0.24.0
+description: All-in-one FASTQ adapter trimming, quality filtering, and HTML/JSON QC
+  for Illumina short reads.
+category: qc_trimming
+license: MIT
+homepage: https://github.com/OpenGene/fastp
+runtime:
+  backend: subprocess_conda
+  env_group: qc-short
+  env_file: env.yml
+  executable: fastp
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Short Reads (FASTQ)
+  artifact_types:
+  - fastq
+  extensions:
+  - .fastq
+  - .fq
+  - .fastq.gz
+  - .fq.gz
+  seq_tech:
+  - illumina
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    qualified_quality_phred:
+      type: integer
+      title: Min Phred quality
+      default: 20
+      minimum: 1
+      maximum: 40
+    length_required:
+      type: integer
+      title: Min read length (bp)
+      default: 50
+      minimum: 15
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- fastp
+- -i
+- '{inputs.reads}'
+- -o
+- '{out_dir}/{inputs.reads.stem}.trimmed.fastq.gz'
+- -h
+- '{out_dir}/{inputs.reads.stem}.fastp.html'
+- -j
+- '{out_dir}/{inputs.reads.stem}.fastp.json'
+- -q
+- '{params.qualified_quality_phred}'
+- -l
+- '{params.length_required}'
+- -w
+- '{params.threads}'
+outputs:
+- name: trimmed_reads
+  artifact_type: fastq
+  glob: '*.trimmed.fastq.gz'
+  required: true
+  viewer_hint: none
+- name: qc_html
+  artifact_type: html_report
+  glob: '*.fastp.html'
+  required: true
+  viewer_hint: html_report
+- name: qc_json
+  artifact_type: json_metrics
+  glob: '*.fastp.json'
+  required: false
+  viewer_hint: table
+resources:
+  default_threads: 4
+  default_memory_gb: 4

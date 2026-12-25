@@ -1,0 +1,21 @@
+api_version: '1.0'
+id: external-artemis
+name: Artemis Annotation Editor
+version: '18.2'
+description: Launches Artemis for detailed manual GenBank/EMBL/GFF3 feature editing
+  and six-frame inspection.
+category: external_viewer
+license: GPL-2.0-only
+homepage: https://www.sanger.ac.uk/tool/artemis/
+runtime:
+  backend: external_gui
+  executable: art
+inputs:
+- name: sequence
+  label: Sequence / Annotation File
+  artifact_types:
+  - genbank
+  - fasta
+  - gff3
+  cardinality: single
+  required: true

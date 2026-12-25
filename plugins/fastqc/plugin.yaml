@@ -1,0 +1,51 @@
+api_version: '1.0'
+id: fastqc
+name: FastQC (Read Quality Report)
+version: 0.12.1
+description: Generates detailed per-base sequence quality, GC, and adapter contamination
+  HTML reports.
+category: qc_trimming
+license: GPL-3.0-only
+homepage: https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+runtime:
+  backend: subprocess_conda
+  env_group: qc-short
+  env_file: env.yml
+  executable: fastqc
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Reads (FASTQ)
+  artifact_types:
+  - fastq
+  extensions:
+  - .fastq
+  - .fq
+  - .fastq.gz
+  - .fq.gz
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    threads:
+      type: integer
+      title: CPU threads
+      default: 2
+      minimum: 1
+command:
+- fastqc
+- -t
+- '{params.threads}'
+- -o
+- '{out_dir}'
+- '{inputs.reads}'
+outputs:
+- name: report
+  artifact_type: html_report
+  glob: '*_fastqc.html'
+  required: true
+  viewer_hint: html_report

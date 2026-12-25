@@ -1,0 +1,43 @@
+api_version: '1.0'
+id: sra-tools
+name: SRA Toolkit (fasterq-dump)
+version: 3.1.1
+description: Downloads public NGS sequencing runs (SRR/ERR/DRR) from NCBI SRA into
+  FASTQ files.
+category: public_data
+license: CC0-1.0
+homepage: https://github.com/ncbi/sra-tools
+runtime:
+  backend: subprocess_conda
+  env_group: public-data
+  env_file: env.yml
+  executable: fasterq-dump
+  version_args:
+  - --version
+inputs: []
+params_schema:
+  type: object
+  properties:
+    accession:
+      type: string
+      title: SRA/ENA run accession (e.g. SRR...)
+      default: ''
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- fasterq-dump
+- --split-files
+- --threads
+- '{params.threads}'
+- --outdir
+- '{out_dir}'
+- '{params.accession}'
+outputs:
+- name: fastq_reads
+  artifact_type: fastq
+  glob: '*.fastq'
+  required: true
+  viewer_hint: none

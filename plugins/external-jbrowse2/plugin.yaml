@@ -1,0 +1,21 @@
+api_version: '1.0'
+id: external-jbrowse2
+name: JBrowse 2 Desktop Launcher
+version: 3.x
+description: Opens selected assemblies and annotation tracks in JBrowse 2 Desktop.
+category: external_viewer
+license: Apache-2.0
+homepage: https://jbrowse.org/jb2/
+runtime:
+  backend: external_gui
+  executable: jbrowse-desktop
+inputs:
+- name: file
+  label: Genome / Track File
+  artifact_types:
+  - fasta
+  - gff3
+  - bam
+  - vcf
+  cardinality: single
+  required: true

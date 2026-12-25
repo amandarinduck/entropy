@@ -1,0 +1,65 @@
+api_version: '1.0'
+id: tracy
+name: Tracy (Sanger Basecall & Align)
+version: 0.7.8
+description: Basecalls, aligns, and deconvolves Sanger AB1/SCF chromatograms against
+  a reference sequence.
+category: sanger
+license: GPL-3.0-only
+homepage: https://github.com/gear-genomics/tracy
+runtime:
+  backend: subprocess_conda
+  env_group: sanger
+  env_file: env.yml
+  executable: tracy
+  version_args:
+  - --version
+inputs:
+- name: trace
+  label: Sanger Trace (.ab1 / .scf)
+  artifact_types:
+  - sanger_ab1
+  - sanger_scf
+  seq_tech:
+  - sanger
+  cardinality: single
+  required: true
+- name: reference
+  label: Reference Sequence (FASTA)
+  artifact_types:
+  - fasta
+  - genbank
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    pratio:
+      type: number
+      title: Peak ratio threshold
+      default: 0.33
+      minimum: 0.1
+      maximum: 0.9
+command:
+- tracy
+- decompose
+- -r
+- '{inputs.reference}'
+- -p
+- '{params.pratio}'
+- -o
+- '{out_dir}/{inputs.trace.stem}'
+- '{inputs.trace}'
+outputs:
+- name: variants
+  artifact_type: vcf
+  glob: '*.bcf'
+  required: false
+  viewer_hint: table
+- name: json_trace
+  artifact_type: json_metrics
+  glob: '*.json'
+  required: true
+  viewer_hint: table

@@ -1,0 +1,63 @@
+api_version: '1.0'
+id: chopper
+name: Chopper (Fast Long-Read Filter)
+version: 0.9.0
+description: Rust-based filtering and head/tail trimming for ONT and PacBio reads.
+category: qc_trimming
+license: MIT
+homepage: https://github.com/wdecoster/chopper
+runtime:
+  backend: subprocess_conda
+  env_group: qc-long
+  env_file: env.yml
+  executable: chopper
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Long Reads (FASTQ)
+  artifact_types:
+  - fastq
+  seq_tech:
+  - ont
+  - pacbio_hifi
+  - pacbio_clr
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    quality:
+      type: integer
+      title: Min average quality
+      default: 10
+    minlength:
+      type: integer
+      title: Min length (bp)
+      default: 500
+    headcrop:
+      type: integer
+      title: Trim N bases from start
+      default: 0
+    tailcrop:
+      type: integer
+      title: Trim N bases from end
+      default: 0
+command:
+- chopper
+- -q
+- '{params.quality}'
+- -l
+- '{params.minlength}'
+- --headcrop
+- '{params.headcrop}'
+- --tailcrop
+- '{params.tailcrop}'
+- -i
+- '{inputs.reads}'
+outputs:
+- name: filtered_reads
+  artifact_type: fastq
+  glob: '*.fastq*'
+  required: false
+  viewer_hint: none

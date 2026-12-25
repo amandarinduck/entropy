@@ -1,0 +1,21 @@
+api_version: '1.0'
+id: external-aliview
+name: AliView Alignment Editor
+version: '1.28'
+description: Launches AliView for fast manual inspection and editing of large multiple
+  sequence alignments.
+category: external_viewer
+license: GPL-3.0-only
+homepage: https://ormbunkar.se/aliview/
+runtime:
+  backend: external_gui
+  executable: aliview
+inputs:
+- name: alignment
+  label: Alignment (FASTA/MSA)
+  artifact_types:
+  - msa
+  - fasta
+  - protein_fasta
+  cardinality: single
+  required: true

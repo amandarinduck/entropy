@@ -1,0 +1,65 @@
+api_version: '1.0'
+id: pydeseq2
+name: PyDESeq2 (Python DE Analysis)
+version: 0.5.0
+description: Pure-Python DESeq2 implementation for lightweight transcriptomics differential
+  expression.
+category: transcriptomics
+license: MIT
+homepage: https://github.com/owkin/PyDESeq2
+runtime:
+  backend: subprocess_conda
+  env_group: rnaseq-py
+  env_file: env.yml
+  executable: python3
+  version_args:
+  - --version
+inputs:
+- name: counts
+  label: Raw Counts Matrix (TSV/CSV)
+  artifact_types:
+  - table_tsv
+  - table_csv
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+- name: metadata
+  label: Sample Metadata Sheet (TSV/CSV)
+  artifact_types:
+  - table_tsv
+  - table_csv
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    condition_col:
+      type: string
+      title: Condition column
+      default: condition
+    ref_level:
+      type: string
+      title: Reference/control level
+      default: control
+    test_level:
+      type: string
+      title: Treatment/test level
+      default: treated
+command:
+- python3
+- '{plugin_dir}/run_pydeseq2.py'
+- '{inputs.counts}'
+- '{inputs.metadata}'
+- '{params.condition_col}'
+- '{params.ref_level}'
+- '{params.test_level}'
+- '{out_dir}'
+outputs:
+- name: deg_results
+  artifact_type: deg_table
+  glob: '*.deg.tsv'
+  required: true
+  viewer_hint: de_dashboard

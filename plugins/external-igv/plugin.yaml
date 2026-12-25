@@ -1,0 +1,23 @@
+api_version: '1.0'
+id: external-igv
+name: IGV Desktop Launcher
+version: '2.18'
+description: Opens selected BAM/CRAM/VCF/GFF files directly in the IGV Desktop application.
+category: external_viewer
+license: MIT
+homepage: https://igv.org/
+runtime:
+  backend: external_gui
+  executable: igv
+inputs:
+- name: file
+  label: Genomic Track File
+  artifact_types:
+  - bam
+  - cram
+  - vcf
+  - gff3
+  - gtf
+  - fasta
+  cardinality: single
+  required: true

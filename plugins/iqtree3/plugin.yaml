@@ -1,0 +1,69 @@
+api_version: '1.0'
+id: iqtree3
+name: IQ-TREE 3 (ML Phylogenetics)
+version: 3.1.4
+description: Maximum-likelihood phylogenomic tree inference with ModelFinder and ultrafast
+  bootstrap.
+category: msa_phylo
+license: GPL-2.0-only
+homepage: https://iqtree.github.io/
+runtime:
+  backend: subprocess_conda
+  env_group: msa-phylo
+  env_file: env.yml
+  executable: iqtree
+  version_args:
+  - --version
+inputs:
+- name: alignment
+  label: Multiple Sequence Alignment
+  artifact_types:
+  - msa
+  - fasta
+  - protein_fasta
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    ufboot:
+      type: integer
+      title: Ultrafast bootstrap replicates
+      default: 1000
+      minimum: 100
+    model:
+      type: string
+      title: Substitution model (MFP = auto)
+      default: MFP
+    threads:
+      type: string
+      title: Threads (AUTO or integer)
+      default: AUTO
+command:
+- iqtree
+- -s
+- '{inputs.alignment}'
+- -m
+- '{params.model}'
+- -bb
+- '{params.ufboot}'
+- -nt
+- '{params.threads}'
+- --prefix
+- '{out_dir}/{inputs.alignment.stem}'
+outputs:
+- name: treefile
+  artifact_type: newick
+  glob: '*.treefile'
+  required: true
+  viewer_hint: phylotree
+- name: report
+  artifact_type: text
+  glob: '*.iqtree'
+  required: false
+  viewer_hint: table
+resources:
+  default_threads: 4
+  default_memory_gb: 8

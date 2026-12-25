@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Packaging outputs & local runtime data
+dist/
+*.AppImage
+*.tar.gz
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.DS_Store

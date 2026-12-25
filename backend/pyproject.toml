@@ -1,0 +1,18 @@
+[project]
+name = "entropy-backend"
+version = "0.1.0"
+description = "Standalone Linux FOSS bioinformatics workbench backend with isolated plugin architecture"
+requires-python = ">=3.11"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "pydantic>=2.7",
+  "pyyaml>=6.0",
+  "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+bio = ["biopython>=1.83", "pysam>=0.22"]
+desktop = ["pywebview>=5.0"]
+dev = ["pytest>=8.0", "httpx>=0.27"]

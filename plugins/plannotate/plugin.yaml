@@ -1,0 +1,54 @@
+api_version: '1.0'
+id: plannotate
+name: pLannotate (Plasmid Auto-Annotation)
+version: 1.2.2
+description: Automated feature annotation for engineered DNA/plasmids producing GenBank
+  and interactive HTML maps.
+category: annotation
+license: GPL-3.0-only
+license_note: Code is GPLv3; bundled reference feature set has historical origins
+  in Addgene/SnapGene annotations.
+homepage: https://github.com/mmcguffi/pLannotate
+runtime:
+  backend: subprocess_conda
+  env_group: annotation
+  env_file: env.yml
+  executable: plannotate
+  version_args:
+  - --version
+inputs:
+- name: sequence
+  label: Plasmid / Construct (FASTA/GBK)
+  artifact_types:
+  - fasta
+  - genbank
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    linear:
+      type: boolean
+      title: Treat sequence as linear
+      default: false
+command:
+- plannotate
+- batch
+- -i
+- '{inputs.sequence}'
+- -o
+- '{out_dir}'
+- --html
+outputs:
+- name: annotated_gbk
+  artifact_type: genbank
+  glob: '*.gbk'
+  required: true
+  viewer_hint: sequence
+- name: plasmid_map
+  artifact_type: html_report
+  glob: '*.html'
+  required: false
+  viewer_hint: html_report

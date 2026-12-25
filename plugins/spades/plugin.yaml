@@ -1,0 +1,61 @@
+api_version: '1.0'
+id: spades
+name: SPAdes (Short-Read Assembler)
+version: 4.0.0
+description: De novo genome assembler for Illumina short reads and hybrid assemblies.
+category: ngs_mapping_assembly
+license: GPL-2.0-only
+homepage: https://github.com/ablab/spades
+runtime:
+  backend: subprocess_conda
+  env_group: ngs-core
+  env_file: env.yml
+  executable: spades.py
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Short Reads (FASTQ)
+  artifact_types:
+  - fastq
+  seq_tech:
+  - illumina
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+    memory_gb:
+      type: integer
+      title: Memory limit (GB)
+      default: 8
+      minimum: 2
+command:
+- spades.py
+- -s
+- '{inputs.reads}'
+- -t
+- '{params.threads}'
+- -m
+- '{params.memory_gb}'
+- -o
+- '{out_dir}'
+outputs:
+- name: contigs
+  artifact_type: fasta
+  glob: contigs.fasta
+  required: true
+  viewer_hint: sequence
+- name: scaffolds
+  artifact_type: fasta
+  glob: scaffolds.fasta
+  required: false
+  viewer_hint: sequence
+resources:
+  default_threads: 4
+  default_memory_gb: 8

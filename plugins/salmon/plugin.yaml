@@ -1,0 +1,64 @@
+api_version: '1.0'
+id: salmon
+name: Salmon (RNA-seq Quantification)
+version: 1.10.3
+description: Ultra-fast transcript-level RNA-seq quantification for downstream DESeq2
+  / edgeR differential expression.
+category: transcriptomics
+license: GPL-3.0-only
+homepage: https://github.com/COMBINE-lab/salmon
+runtime:
+  backend: subprocess_conda
+  env_group: rnaseq-quant
+  env_file: env.yml
+  executable: salmon
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: RNA-seq Reads (FASTQ)
+  artifact_types:
+  - fastq
+  seq_tech:
+  - illumina
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    index_dir:
+      type: string
+      title: Salmon index directory
+      default: ''
+    libtype:
+      type: string
+      title: Library type (A = auto)
+      default: A
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- salmon
+- quant
+- -i
+- '{params.index_dir}'
+- -l
+- '{params.libtype}'
+- -r
+- '{inputs.reads}'
+- -p
+- '{params.threads}'
+- -o
+- '{out_dir}'
+outputs:
+- name: quant_sf
+  artifact_type: table_tsv
+  glob: quant.sf
+  required: true
+  viewer_hint: table
+resources:
+  default_threads: 4
+  default_memory_gb: 8

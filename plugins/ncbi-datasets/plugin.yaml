@@ -1,0 +1,44 @@
+api_version: '1.0'
+id: ncbi-datasets
+name: NCBI Datasets CLI (Genomes & Genes)
+version: 16.38.0
+description: Bulk download complete genome assemblies, GFF3/GenBank annotations, CDS,
+  and protein FASTAs from NCBI.
+category: public_data
+license: CC0-1.0
+homepage: https://www.ncbi.nlm.nih.gov/datasets/
+runtime:
+  backend: subprocess_conda
+  env_group: public-data
+  env_file: env.yml
+  executable: datasets
+  version_args:
+  - --version
+inputs: []
+params_schema:
+  type: object
+  properties:
+    accession:
+      type: string
+      title: Assembly accession (e.g. GCF_000005845.2)
+      default: GCF_000005845.2
+    include:
+      type: string
+      title: Include data
+      default: genome,gff3,protein
+command:
+- datasets
+- download
+- genome
+- accession
+- '{params.accession}'
+- --include
+- '{params.include}'
+- --filename
+- '{out_dir}/{params.accession}.zip'
+outputs:
+- name: dataset_zip
+  artifact_type: unknown
+  glob: '*.zip'
+  required: true
+  viewer_hint: none

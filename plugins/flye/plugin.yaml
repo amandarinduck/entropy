@@ -1,0 +1,66 @@
+api_version: '1.0'
+id: flye
+name: Flye (Long-Read De Novo Assembler)
+version: 2.9.5
+description: De novo genome assembler for Oxford Nanopore and PacBio HiFi/CLR sequencing
+  reads.
+category: ngs_mapping_assembly
+license: BSD-3-Clause
+homepage: https://github.com/mikolmogorov/Flye
+runtime:
+  backend: subprocess_conda
+  env_group: ngs-core
+  env_file: env.yml
+  executable: flye
+  version_args:
+  - --version
+inputs:
+- name: reads
+  label: Long Reads (FASTQ)
+  artifact_types:
+  - fastq
+  seq_tech:
+  - ont
+  - pacbio_hifi
+  - pacbio_clr
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    read_mode:
+      type: string
+      title: Read mode
+      enum:
+      - --nano-hq
+      - --nano-raw
+      - --pacbio-hifi
+      - --pacbio-raw
+      default: --nano-hq
+    threads:
+      type: integer
+      title: CPU threads
+      default: 8
+      minimum: 1
+command:
+- flye
+- '{params.read_mode}'
+- '{inputs.reads}'
+- --out-dir
+- '{out_dir}'
+- --threads
+- '{params.threads}'
+outputs:
+- name: assembly
+  artifact_type: fasta
+  glob: assembly.fasta
+  required: true
+  viewer_hint: sequence
+- name: info
+  artifact_type: table_tsv
+  glob: assembly_info.txt
+  required: false
+  viewer_hint: table
+resources:
+  default_threads: 8
+  default_memory_gb: 16

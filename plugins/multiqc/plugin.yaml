@@ -1,0 +1,47 @@
+api_version: '1.0'
+id: multiqc
+name: MultiQC (Aggregate QC Reports)
+version: '1.25'
+description: Aggregates QC metrics from FastQC, fastp, NanoPlot, Salmon, and BCFtools
+  into one interactive HTML report.
+category: qc_trimming
+license: GPL-3.0-only
+homepage: https://multiqc.info/
+runtime:
+  backend: subprocess_conda
+  env_group: qc-short
+  env_file: env.yml
+  executable: multiqc
+  version_args:
+  - --version
+inputs:
+- name: report
+  label: Any Report Directory Artifact
+  artifact_types:
+  - html_report
+  - json_metrics
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    title:
+      type: string
+      title: Report title
+      default: Entropy MultiQC
+command:
+- multiqc
+- --force
+- --title
+- '{params.title}'
+- -o
+- '{out_dir}'
+- '{inputs.report.dir}'
+outputs:
+- name: multiqc_html
+  artifact_type: html_report
+  glob: multiqc_report.html
+  required: true
+  viewer_hint: html_report

@@ -1,0 +1,62 @@
+api_version: '1.0'
+id: bakta
+name: Bakta (Bacterial Genome Annotation)
+version: 1.9.4
+description: Rapid & standardized annotation of bacterial genomes and plasmids (GFF3,
+  GenBank, FAA).
+category: annotation
+license: GPL-3.0-only
+homepage: https://github.com/oschwengers/bakta
+runtime:
+  backend: subprocess_conda
+  env_group: bakta
+  env_file: env.yml
+  executable: bakta
+  version_args:
+  - --version
+inputs:
+- name: assembly
+  label: Genome Assembly (FASTA)
+  artifact_types:
+  - fasta
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+    db_path:
+      type: string
+      title: Path to Bakta DB
+      default: ''
+command:
+- bakta
+- --db
+- '{params.db_path}'
+- --threads
+- '{params.threads}'
+- --output
+- '{out_dir}'
+- '{inputs.assembly}'
+outputs:
+- name: gff3
+  artifact_type: gff3
+  glob: '*.gff3'
+  required: true
+  viewer_hint: table
+- name: gbff
+  artifact_type: genbank
+  glob: '*.gbff'
+  required: false
+  viewer_hint: sequence
+- name: proteins
+  artifact_type: protein_fasta
+  glob: '*.faa'
+  required: false
+  viewer_hint: sequence

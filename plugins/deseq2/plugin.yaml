@@ -1,0 +1,65 @@
+api_version: '1.0'
+id: deseq2
+name: DESeq2 (R/Bioconductor DE Analysis)
+version: 1.46.0
+description: Negative-binomial differential expression analysis from raw gene counts
+  + sample metadata.
+category: transcriptomics
+license: LGPL-3.0-or-later
+homepage: https://bioconductor.org/packages/DESeq2/
+runtime:
+  backend: subprocess_conda
+  env_group: rnaseq-r
+  env_file: env.yml
+  executable: Rscript
+  version_args:
+  - --version
+inputs:
+- name: counts
+  label: Raw Counts Matrix (TSV/CSV)
+  artifact_types:
+  - table_tsv
+  - table_csv
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+- name: metadata
+  label: Sample Metadata Sheet (TSV/CSV)
+  artifact_types:
+  - table_tsv
+  - table_csv
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    condition_col:
+      type: string
+      title: Condition column
+      default: condition
+    ref_level:
+      type: string
+      title: Reference/control level
+      default: control
+    test_level:
+      type: string
+      title: Treatment/test level
+      default: treated
+command:
+- Rscript
+- '{plugin_dir}/run_deseq2.R'
+- '{inputs.counts}'
+- '{inputs.metadata}'
+- '{params.condition_col}'
+- '{params.ref_level}'
+- '{params.test_level}'
+- '{out_dir}'
+outputs:
+- name: deg_results
+  artifact_type: deg_table
+  glob: '*.deg.tsv'
+  required: true
+  viewer_hint: de_dashboard

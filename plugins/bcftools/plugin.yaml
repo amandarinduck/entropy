@@ -1,0 +1,60 @@
+api_version: '1.0'
+id: bcftools
+name: BCFtools (Variant Calling)
+version: '1.21'
+description: SNP and small indel calling, filtering, and summary statistics from BAM/CRAM
+  alignments.
+category: ngs_mapping_assembly
+license: MIT
+homepage: https://samtools.github.io/bcftools/
+runtime:
+  backend: subprocess_conda
+  env_group: ngs-core
+  env_file: env.yml
+  executable: bcftools
+  version_args:
+  - --version
+inputs:
+- name: alignment
+  label: Sorted BAM / CRAM
+  artifact_types:
+  - bam
+  - cram
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+- name: reference
+  label: Reference (FASTA)
+  artifact_types:
+  - fasta
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    min_qual:
+      type: integer
+      title: Min variant QUAL
+      default: 20
+    ploidy:
+      type: integer
+      title: Ploidy (1=haploid, 2=diploid)
+      default: 2
+      minimum: 1
+      maximum: 2
+command:
+- bcftools
+- mpileup
+- -Ou
+- -f
+- '{inputs.reference}'
+- '{inputs.alignment}'
+outputs:
+- name: variants
+  artifact_type: vcf
+  glob: '*.vcf*'
+  required: false
+  viewer_hint: table

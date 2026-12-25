@@ -1,0 +1,46 @@
+api_version: '1.0'
+id: mafft
+name: MAFFT (Multiple Sequence Alignment)
+version: '7.526'
+description: Fast, high-accuracy multiple sequence alignment for nucleotide and protein
+  FASTA files.
+category: msa_phylo
+license: BSD-3-Clause
+homepage: https://mafft.cbrc.jp/alignment/software/
+runtime:
+  backend: subprocess_conda
+  env_group: msa-phylo
+  env_file: env.yml
+  executable: mafft
+  version_args:
+  - --version
+inputs:
+- name: sequences
+  label: Unaligned Sequences (FASTA)
+  artifact_types:
+  - fasta
+  - protein_fasta
+  seq_tech:
+  - any
+  cardinality: single
+  required: true
+params_schema:
+  type: object
+  properties:
+    threads:
+      type: integer
+      title: CPU threads
+      default: 4
+      minimum: 1
+command:
+- mafft
+- --auto
+- --thread
+- '{params.threads}'
+- '{inputs.sequences}'
+outputs:
+- name: alignment
+  artifact_type: msa
+  glob: '*.aln'
+  required: false
+  viewer_hint: msa
